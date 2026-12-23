@@ -1168,7 +1168,7 @@ class PunpunMergeGame {
 
     g.fillStyle = '#FFD670';
     g.font = '700 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-    g.fillText('▶ 在线挑战：https://hicojuxy.github.io/punpun-merge/', 74, 377);
+    g.fillText('▶ 手机/电脑秒玩：https://merge.punpunmaau.com', 74, 377);
 
     const dataUrl = card.toDataURL('image/png');
     const previewImg = document.getElementById('postcardPreviewImg');

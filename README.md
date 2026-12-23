@@ -1,7 +1,7 @@
 # 🐾 合成大胖胖 · Punpun Merge
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-merge/">
+  <a href="https://merge.punpunmaau.com">
     <img src="./assets/sticker.jpg" alt="合成大胖胖 Punpun Merge" width="210" />
   </a>
 </p>
@@ -10,16 +10,16 @@
 > An original jelly-physics merge arcade game starring **Punpun (胖胖猫)**, built with pure HTML5 Canvas, custom sub-step soft-body squash physics, and procedural Web Audio synthesizer.
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-merge/">
-    <img src="https://img.shields.io/badge/%F0%9F%8E%AE_%E7%82%B9%E5%87%BB%E5%9C%A8%E7%BA%BF%E5%8D%B3%E7%8E%A9-Play_in_Browser-244536?style=for-the-badge" alt="在线即玩" />
+  <a href="https://merge.punpunmaau.com">
+    <img src="https://img.shields.io/badge/%F0%9F%8E%AE_%E5%9B%BD%E5%86%85%E6%89%8B%E6%9C%BA%2F%E7%94%B5%E8%84%91%E7%A7%92%E7%8E%A9-merge.punpunmaau.com-244536?style=for-the-badge" alt="在线即玩" />
   </a>
-  <a href="https://punpunmaau.com">
-    <img src="https://img.shields.io/badge/%F0%9F%90%BE_%E8%83%96%E8%83%96%E5%B7%A5%E5%9D%8A-punpunmaau.com-a34d36?style=for-the-badge" alt="胖胖工坊" />
+  <a href="https://hicojuxy.github.io/punpun-merge/">
+    <img src="https://img.shields.io/badge/GitHub_Pages_%E9%95%9C%E5%83%8F-Backup-a34d36?style=for-the-badge" alt="GitHub Pages 镜像" />
   </a>
 </p>
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-merge/">
+  <a href="https://merge.punpunmaau.com">
     <img src="./assets/preview.png" alt="合成大胖胖 实机预览" width="88%" />
   </a>
 </p>
