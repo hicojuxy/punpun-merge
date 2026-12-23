@@ -6,9 +6,17 @@ class SoundEngine {
     this.master = null;
     this.analyser = null;
     this.unlocked = false;
-    this.muted = localStorage.getItem('punpun_merge_muted') === '1';
+    this.muted = this._readMuted();
     this.lastBumpTime = 0;
     this.bindGlobalUnlock();
+  }
+
+  _readMuted() {
+    try {
+      return localStorage.getItem('punpun_merge_muted') === '1';
+    } catch (_) {
+      return false;
+    }
   }
 
   // 监听全页面任意受信任用户手势，确保桌面浏览器、iOS Safari、Android WebView 100% 唤醒音频流
@@ -109,7 +117,9 @@ class SoundEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('punpun_merge_muted', this.muted ? '1' : '0');
+    try {
+      localStorage.setItem('punpun_merge_muted', this.muted ? '1' : '0');
+    } catch (_) {}
     if (!this.muted) {
       this.playToggleOnChime();
     }

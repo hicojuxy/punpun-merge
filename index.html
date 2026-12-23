@@ -12,7 +12,12 @@
   <meta property="og:description" content="从一颗芝士冻干合出巨无霸胖胖本尊！支持手机触屏与电脑键鼠，点开即玩。" />
   <meta property="og:image" content="https://hicojuxy.github.io/punpun-merge/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="modulepreload" href="./js/main.js?v=4" />
+  <link rel="modulepreload" href="./js/config.js?v=4" />
+  <link rel="modulepreload" href="./js/audio.js?v=4" />
+  <link rel="modulepreload" href="./js/physics.js?v=4" />
+  <link rel="modulepreload" href="./js/renderer.js?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -313,6 +318,18 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=3"></script>
+  <!-- ============ 弹窗 5：移动端友好的战绩明信片高清预览与长按保存框 ============ -->
+  <div id="postcardModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog postcard-dialog" role="dialog" aria-modal="true">
+      <h3>📸 胖胖工坊战绩明信片</h3>
+      <p style="margin:4px 0 6px;font-size:12.5px;color:#5f675b">手机可长按下方图片保存相册，电脑已自动开始下载</p>
+      <img id="postcardPreviewImg" class="postcard-preview-img" alt="战绩明信片预览" />
+      <div class="modal-actions">
+        <button id="closePostcardBtn" type="button" class="primary-btn">返回游戏</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=4"></script>
 </body>
 </html>

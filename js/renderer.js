@@ -1,18 +1,68 @@
-// 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存 & 果冻形变特效渲染器
+// 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存、次表面透光果冻材质 & 立体水晶玻璃工坊渲染器
 
-import { TIERS, WORLD } from './config.js?v=3';
+import { TIERS, WORLD } from './config.js?v=4';
+
+// 兼容 iOS < 15.4 与各类移动端内置 WebView 的安全圆角矩形路径
+export function roundRectPath(g, x, y, w, h, rad = 8) {
+  const r = Math.max(0, Math.min(rad, Math.abs(w) * 0.5, Math.abs(h) * 0.5));
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+if (
+  typeof CanvasRenderingContext2D !== 'undefined' &&
+  !CanvasRenderingContext2D.prototype.roundRect
+) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii = 0) {
+    const r = Array.isArray(radii) ? Number(radii[0]) || 0 : Number(radii) || 0;
+    roundRectPath(this, x, y, w, h, r);
+    return this;
+  };
+}
 
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
+    this.stageWrap = canvas.parentElement;
+    this.stageCol = this.stageWrap ? this.stageWrap.parentElement : null;
     this.ctx = canvas.getContext('2d');
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     this.spriteCache = new Map();
     this.previewCache = new Map();
+    // 罐内阳光漂浮绒光微尘
+    this.sunMotes = Array.from({ length: 18 }, (_, i) => ({
+      x: ((i * 73) % (WORLD.WIDTH - 40)) + 20,
+      y: ((i * 97) % (WORLD.HEIGHT - 120)) + 70,
+      r: 1.1 + (i % 4) * 0.55,
+      spd: 5 + (i % 5) * 2.4,
+      phase: i * 1.13,
+    }));
     this.resize();
   }
 
+  // 精确测算父容器真实像素空间，100% 杜绝 iOS Safari / 微信 WebView Flex 高度塌缩
+  fitStage() {
+    if (!this.stageWrap || !this.stageCol) return;
+    const rect = this.stageCol.getBoundingClientRect();
+    const availW = Math.max(200, rect.width - 4);
+    const availH = Math.max(280, Math.min(660, rect.height - 4));
+    const targetRatio = WORLD.WIDTH / WORLD.HEIGHT;
+    let w = availW;
+    let h = w / targetRatio;
+    if (h > availH) {
+      h = availH;
+      w = h * targetRatio;
+    }
+    this.stageWrap.style.width = `${Math.floor(w)}px`;
+    this.stageWrap.style.height = `${Math.floor(h)}px`;
+  }
+
   resize() {
+    this.fitStage();
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     this.canvas.width = Math.round(WORLD.WIDTH * this.dpr);
     this.canvas.height = Math.round(WORLD.HEIGHT * this.dpr);
@@ -62,6 +112,7 @@ export class Renderer {
 
     this.drawCharacterBase(g, tier, r);
     this.drawFace(g, tier, r, { blinking: false, happy: tierIndex === 10, shock: false, danger: false, time: 0 });
+    this.drawWorldGloss(g, tier, r);
 
     const url = off.toDataURL('image/png');
     this.previewCache.set(key, url);
@@ -284,23 +335,34 @@ export class Renderer {
       g.fillRect(-r, -r, r * 2, r * 2);
     }
 
-    // 4. 顶部水润果冻高光月牙（让每个球都有 Q 弹糖果质感）
-    g.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    g.beginPath();
-    g.ellipse(-r * 0.34, -r * 0.46, r * 0.26, r * 0.12, -0.52, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.arc(-r * 0.58, -r * 0.22, r * 0.065, 0, Math.PI * 2);
-    g.fill();
-
-    // 底部柔和暗部反光
-    const rimShadow = g.createLinearGradient(0, r * 0.4, 0, r);
-    rimShadow.addColorStop(0, 'rgba(30, 20, 10, 0)');
-    rimShadow.addColorStop(1, 'rgba(30, 20, 10, 0.12)');
+    // 4. 柔和球体体积边缘内阴影（主镜面水滴高光已升级至世界光照空间 drawWorldGloss，滚动时不倒转！）
+    const rimShadow = g.createRadialGradient(0, -r * 0.15, r * 0.48, 0, 0, r);
+    rimShadow.addColorStop(0, 'rgba(30, 18, 8, 0)');
+    rimShadow.addColorStop(0.82, 'rgba(30, 18, 8, 0.04)');
+    rimShadow.addColorStop(1, 'rgba(30, 18, 8, 0.17)');
     g.fillStyle = rimShadow;
-    g.fillRect(-r, r * 0.4, r * 2, r * 0.6);
+    g.fillRect(-r, -r, r * 2, r * 2);
 
     g.restore();
+
+    // 高阶胖胖本尊蓬松包子腮细绒毛簇轮廓
+    if (tier.level >= 8) {
+      g.save();
+      g.fillStyle = '#FFFFFF';
+      g.strokeStyle = tier.rim;
+      g.lineWidth = Math.max(1.8, r * 0.036);
+      [-1, 1].forEach((s) => {
+        const cx = s * r * 0.96;
+        const cy = r * 0.16;
+        g.beginPath();
+        g.moveTo(s * r * 0.88, r * 0.04);
+        g.quadraticCurveTo(cx + s * r * 0.1, cy - r * 0.02, s * r * 0.94, cy + r * 0.08);
+        g.quadraticCurveTo(cx + s * r * 0.11, cy + r * 0.14, s * r * 0.84, cy + r * 0.2);
+        g.fill();
+        g.stroke();
+      });
+      g.restore();
+    }
 
     // 5. 主圆精致深色外描边
     g.beginPath();
@@ -320,7 +382,7 @@ export class Renderer {
       g.strokeStyle = tier.rim;
       g.lineWidth = 2.4;
       g.beginPath();
-      g.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
+      roundRectPath(g, -bw / 2, -bh / 2, bw, bh, 4);
       g.fill();
       g.stroke();
       // 纸箱折页耳朵
@@ -400,7 +462,7 @@ export class Renderer {
         const gx = side * eyeSpread - gw / 2;
         const gy = eyeY - gh / 2;
         g.beginPath();
-        g.roundRect(gx, gy, gw, gh, 5);
+        roundRectPath(g, gx, gy, gw, gh, 5);
         g.fill();
         g.stroke();
         // 墨镜斜反光条
@@ -442,14 +504,18 @@ export class Renderer {
         g.stroke();
       });
     } else if (tier.level >= 8) {
-      // === 胖胖本尊标志性琥珀黄铜大圆眼 ===
-      const er = state.danger ? r * 0.135 : r * 0.122;
+      // === 胖胖本尊标志性晶莹双层琥珀黄铜大圆眼 ===
+      const er = state.danger ? r * 0.135 : r * 0.124;
       [-1, 1].forEach((side) => {
         const ex = side * eyeSpread;
-        // 琥珀虹膜
+        // 琥珀立体通透虹膜（上暗下亮玻璃体折射感）
+        const irisGrad = g.createLinearGradient(ex, eyeY - er, ex, eyeY + er);
+        irisGrad.addColorStop(0, '#9E611B');
+        irisGrad.addColorStop(0.48, '#DC9A38');
+        irisGrad.addColorStop(1, '#FFD778');
         g.beginPath();
         g.arc(ex, eyeY, er, 0, Math.PI * 2);
-        g.fillStyle = '#D8973C';
+        g.fillStyle = irisGrad;
         g.fill();
         g.lineWidth = Math.max(1.8, r * 0.032);
         g.strokeStyle = tier.rim;
@@ -596,15 +662,18 @@ export class Renderer {
       this.drawDropper(ctx, game);
     }
 
-    // 4. 所有物理果冻猫球
+    // 4. 所有物理果冻猫球（含底部接触投影）
     for (let i = 0; i < game.balls.length; i++) {
       this.drawBall(ctx, game.balls[i], game);
     }
 
-    // 5. 合成冲击波、糖霜粒子、猫爪拍击特效与浮动大字
+    // 5. 前景立体水晶玻璃罐弧面折射高光与圆润罐口
+    this.drawGlassForeground(ctx, game);
+
+    // 6. 合成冲击波、糖霜粒子、猫爪拍击特效与浮动大字
     this.drawEffects(ctx, game);
 
-    // 6. 道具瞄准模式覆盖提示与高亮圈
+    // 7. 道具瞄准模式覆盖提示与高亮圈
     if (game.activeSkillMode) {
       this.drawSkillTargeting(ctx, game);
     }
@@ -612,17 +681,72 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 世界空间次表面散射 (SSS) 果冻透射光与左上恒定水滴高光（球滚动时高光始终朝向阳光，晶莹立体！）
+  drawWorldGloss(ctx, tier, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, r - 1.5), 0, Math.PI * 2);
+    ctx.clip();
+
+    // 右下方暖金色次表面果冻透光 (Subsurface Scattering Bounce)
+    const sss = ctx.createRadialGradient(r * 0.32, r * 0.42, r * 0.08, r * 0.22, r * 0.32, r * 0.92);
+    sss.addColorStop(0, 'rgba(255, 240, 185, 0.32)');
+    sss.addColorStop(0.55, 'rgba(255, 225, 150, 0.08)');
+    sss.addColorStop(1, 'rgba(255, 220, 140, 0)');
+    ctx.fillStyle = sss;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+
+    // 左上方主晶莹水滴月牙高光 + 副光点
+    const gloss = ctx.createLinearGradient(-r * 0.55, -r * 0.65, -r * 0.05, -r * 0.18);
+    gloss.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
+    gloss.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+    ctx.fillStyle = gloss;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.33, -r * 0.47, r * 0.27, r * 0.125, -0.54, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.beginPath();
+    ctx.arc(-r * 0.58, -r * 0.23, Math.max(1.4, r * 0.062), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   drawBackground(ctx, game) {
-    // 温暖奶油玻璃罐背景
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, WORLD.HEIGHT);
-    bgGrad.addColorStop(0, '#FFFDF8');
-    bgGrad.addColorStop(0.22, '#FAF5EA');
-    bgGrad.addColorStop(1, '#F3EAD8');
+    // 1. 午后暖阳奶油水晶玻璃罐景深底色
+    const bgGrad = ctx.createLinearGradient(0, 0, WORLD.WIDTH * 0.35, WORLD.HEIGHT);
+    bgGrad.addColorStop(0, '#FFFDF9');
+    bgGrad.addColorStop(0.36, '#FCF6E8');
+    bgGrad.addColorStop(0.85, '#F5EBD6');
+    bgGrad.addColorStop(1, '#EADBC0');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-    // 工坊细方格纸暗纹（呼应 hicojuxy 个人主页 banner.svg 格纹美学）
-    ctx.strokeStyle = 'rgba(30, 42, 36, 0.042)';
+    // 2. 午后窗棂斜射暖阳丁达尔光束 (Warm Diagonal Sunbeams)
+    ctx.save();
+    const beamGrad = ctx.createLinearGradient(0, 0, WORLD.WIDTH * 0.85, WORLD.HEIGHT * 0.78);
+    beamGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
+    beamGrad.addColorStop(0.55, 'rgba(255, 236, 185, 0.12)');
+    beamGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = beamGrad;
+    [
+      [-30, 115, 195],
+      [135, 95, 210],
+      [275, 75, 190],
+    ].forEach(([sx, wTop, shift]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx + wTop, 0);
+      ctx.lineTo(sx + wTop + shift, WORLD.HEIGHT);
+      ctx.lineTo(sx + shift * 0.82, WORLD.HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // 3. 工坊细方格纸暗纹
+    ctx.strokeStyle = 'rgba(30, 42, 36, 0.036)';
     ctx.lineWidth = 1;
     const grid = 28;
     ctx.beginPath();
@@ -636,30 +760,86 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // 罐底温暖木质软垫台面
+    // 4. 阳光中缓缓漂浮的金色绒光微粒
+    ctx.save();
+    for (const m of this.sunMotes) {
+      const my = ((m.y - game.elapsed * m.spd) % (WORLD.HEIGHT - 90) + (WORLD.HEIGHT - 90)) % (WORLD.HEIGHT - 90) + 60;
+      const mx = m.x + Math.sin(game.elapsed * 1.1 + m.phase) * 9;
+      const alpha = 0.24 + 0.22 * Math.sin(game.elapsed * 2.1 + m.phase);
+      ctx.fillStyle = `rgba(255, 206, 102, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 5. 罐底立体双层胡桃原木软垫底座 + 环境光遮蔽阴影
     const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
-    ctx.fillStyle = '#E3D3BA';
+    const aoGrad = ctx.createLinearGradient(0, floorY - 26, 0, floorY);
+    aoGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
+    aoGrad.addColorStop(1, 'rgba(74, 53, 37, 0.09)');
+    ctx.fillStyle = aoGrad;
+    ctx.fillRect(0, floorY - 26, WORLD.WIDTH, 26);
+
+    const woodGrad = ctx.createLinearGradient(0, floorY, 0, WORLD.HEIGHT);
+    woodGrad.addColorStop(0, '#E9D8BE');
+    woodGrad.addColorStop(0.35, '#DEC6A4');
+    woodGrad.addColorStop(1, '#C9AC85');
+    ctx.fillStyle = woodGrad;
     ctx.fillRect(0, floorY, WORLD.WIDTH, WORLD.FLOOR_PAD + 4);
+
+    // 底座顶面高光倒角线
     ctx.beginPath();
-    ctx.moveTo(0, floorY);
-    ctx.lineTo(WORLD.WIDTH, floorY);
-    ctx.strokeStyle = 'rgba(74, 53, 37, 0.25)';
+    ctx.moveTo(0, floorY + 1);
+    ctx.lineTo(WORLD.WIDTH, floorY + 1);
+    ctx.strokeStyle = 'rgba(255, 252, 242, 0.72)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 左右玻璃罐内侧高光竖条
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fillRect(4, WORLD.DANGER_Y, 4, floorY - WORLD.DANGER_Y - 8);
-    ctx.fillRect(WORLD.WIDTH - 8, WORLD.DANGER_Y, 3, floorY - WORLD.DANGER_Y - 8);
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(WORLD.WIDTH, floorY);
+    ctx.strokeStyle = 'rgba(74, 53, 37, 0.34)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
 
-    // Fever 狂热连击边框微光
+    // Fever 狂热连击金橙流光边框
     if (game.combo >= 3) {
       ctx.save();
-      ctx.strokeStyle = `rgba(232, 132, 74, ${0.18 + Math.sin(game.elapsed * 8) * 0.08})`;
-      ctx.lineWidth = 8;
+      ctx.strokeStyle = `rgba(232, 132, 74, ${0.22 + Math.sin(game.elapsed * 8) * 0.1})`;
+      ctx.lineWidth = 9;
       ctx.strokeRect(4, 4, WORLD.WIDTH - 8, WORLD.HEIGHT - 8);
       ctx.restore();
     }
+  }
+
+  // 前景立体弧面水晶玻璃罐边缘折射高光罩
+  drawGlassForeground(ctx) {
+    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
+    ctx.save();
+    // 左侧宽幅柔光玻璃弧面反射带
+    const leftGlass = ctx.createLinearGradient(0, 0, 26, 0);
+    leftGlass.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
+    leftGlass.addColorStop(0.42, 'rgba(255, 255, 255, 0.22)');
+    leftGlass.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = leftGlass;
+    ctx.fillRect(2, 10, 24, floorY - 14);
+
+    // 左侧锐利玻璃棱边高光线
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.fillRect(5, WORLD.DANGER_Y - 18, 3.5, floorY - WORLD.DANGER_Y + 6);
+
+    // 右侧背光玻璃内壁微折射与立体厚度暗边
+    const rightGlass = ctx.createLinearGradient(WORLD.WIDTH - 22, 0, WORLD.WIDTH, 0);
+    rightGlass.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    rightGlass.addColorStop(0.65, 'rgba(255, 250, 236, 0.24)');
+    rightGlass.addColorStop(1, 'rgba(74, 53, 37, 0.08)');
+    ctx.fillStyle = rightGlass;
+    ctx.fillRect(WORLD.WIDTH - 22, 10, 22, floorY - 14);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.fillRect(WORLD.WIDTH - 8.5, WORLD.DANGER_Y - 10, 2.5, floorY - WORLD.DANGER_Y - 4);
+    ctx.restore();
   }
 
   drawDangerLine(ctx, game) {
@@ -759,12 +939,26 @@ export class Renderer {
       danger: false,
       time: game.elapsed,
     });
+    this.drawWorldGloss(ctx, tier, r);
     ctx.restore();
   }
 
   drawBall(ctx, b, game) {
     const tier = TIERS[b.tierIndex];
     const sprite = this.getBaseSprite(b.tierIndex);
+    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
+
+    // 接近罐底时投射温暖柔和的接触环境光阴影 (Contact AO Shadow)
+    const distToFloor = floorY - (b.y + b.radius);
+    if (distToFloor < 26) {
+      const k = Math.max(0, 1 - Math.max(0, distToFloor) / 26);
+      ctx.save();
+      ctx.fillStyle = `rgba(62, 42, 24, ${(0.18 * k).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(b.x, floorY + 1.5, b.radius * (0.72 * k + 0.16), 4.2 * k + 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     ctx.save();
     // 警戒线慌张微颤
@@ -786,7 +980,8 @@ export class Renderer {
       ctx.rotate(-b.squashAngle);
     }
 
-    // 3. 刚体自身滚动角度
+    // 3. 刚体自身滚动角度（毛色耳朵与表情随球转动）
+    ctx.save();
     ctx.rotate(b.angle);
 
     // 绘制缓存底图
@@ -800,6 +995,10 @@ export class Renderer {
       danger: b.inDanger,
       time: game.elapsed + b.id * 0.7,
     });
+    ctx.restore();
+
+    // 4. 在不旋转的世界光照空间叠加晶莹水滴高光与次表面果冻透射光！
+    this.drawWorldGloss(ctx, tier, b.radius);
 
     // 刚合成瞬间的水润闪白柔光罩
     if (b.flashAlpha > 0.01) {

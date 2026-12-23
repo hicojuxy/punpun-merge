@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=3';
-import { sound } from './audio.js?v=3';
-import { createBall, stepPhysics } from './physics.js?v=3';
-import { Renderer } from './renderer.js?v=3';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=4';
+import { sound } from './audio.js?v=4';
+import { createBall, stepPhysics } from './physics.js?v=4';
+import { Renderer, roundRectPath } from './renderer.js?v=4';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -11,6 +11,26 @@ const STORAGE_KEYS = {
   UNLOCKED: 'punpun_merge_unlocked_v1',
   SESSION: 'punpun_merge_session_v1',
 };
+
+function safeGet(key, fallback = '') {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function safeSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+  } catch (_) {}
+}
+
+function safeRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (_) {}
+}
 
 class PunpunMergeGame {
   constructor() {
@@ -25,8 +45,8 @@ class PunpunMergeGame {
     this.floatingTexts = [];
 
     this.score = 0;
-    this.bestScore = parseInt(localStorage.getItem(STORAGE_KEYS.BEST) || '0', 10) || 0;
-    this.emperorCount = parseInt(localStorage.getItem(STORAGE_KEYS.EMPERORS) || '0', 10) || 0;
+    this.bestScore = parseInt(safeGet(STORAGE_KEYS.BEST, '0'), 10) || 0;
+    this.emperorCount = parseInt(safeGet(STORAGE_KEYS.EMPERORS, '0'), 10) || 0;
     this.unlockedSet = this.loadUnlockedSet();
 
     this.currentTier = 0;
@@ -70,14 +90,14 @@ class PunpunMergeGame {
 
   loadUnlockedSet() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.UNLOCKED) || '[0,1,2]');
+      const raw = JSON.parse(safeGet(STORAGE_KEYS.UNLOCKED, '[0,1,2]'));
       if (Array.isArray(raw)) return new Set(raw);
     } catch (_) {}
     return new Set([0, 1, 2]);
   }
 
   saveUnlockedSet() {
-    localStorage.setItem(STORAGE_KEYS.UNLOCKED, JSON.stringify([...this.unlockedSet]));
+    safeSet(STORAGE_KEYS.UNLOCKED, JSON.stringify([...this.unlockedSet]));
   }
 
   rollSpawnTier() {
@@ -121,14 +141,14 @@ class PunpunMergeGame {
     this.gameOver = false;
     this.celebratedThisRun = false;
 
-    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    safeRemove(STORAGE_KEYS.SESSION);
     this.hideAllModals();
     this.syncAllUI();
   }
 
   saveSession() {
     if (this.gameOver) {
-      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      safeRemove(STORAGE_KEYS.SESSION);
       return;
     }
     const payload = {
@@ -146,14 +166,12 @@ class PunpunMergeGame {
         a: Math.round(b.angle * 100) / 100,
       })),
     };
-    try {
-      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(payload));
-    } catch (_) {}
+    safeSet(STORAGE_KEYS.SESSION, JSON.stringify(payload));
   }
 
   restoreSession() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.SESSION);
+      const raw = safeGet(STORAGE_KEYS.SESSION, '');
       if (!raw) return false;
       const data = JSON.parse(raw);
       if (!data || !Array.isArray(data.balls) || data.balls.length === 0) return false;
@@ -249,9 +267,18 @@ class PunpunMergeGame {
       this.downloadPostcard();
     });
 
+    const closePostcardBtn = document.getElementById('closePostcardBtn');
+    if (closePostcardBtn) {
+      closePostcardBtn.addEventListener('click', () => {
+        sound.playClick();
+        document.getElementById('postcardModal').hidden = true;
+      });
+    }
+
     // 点击遮罩关闭弹窗
-    ['dexModal', 'restartModal', 'celebModal'].forEach((id) => {
+    ['dexModal', 'restartModal', 'celebModal', 'postcardModal'].forEach((id) => {
       const el = document.getElementById(id);
+      if (!el) return;
       el.addEventListener('click', (e) => {
         if (e.target === el) el.hidden = true;
       });
@@ -265,16 +292,22 @@ class PunpunMergeGame {
       });
     });
 
-    window.addEventListener('resize', () => {
+    const onViewportResize = () => {
       this.renderer.resize();
       this.renderEvoWheel();
       this.syncNextPreview();
-    });
+    };
+    window.addEventListener('resize', onViewportResize);
+    if (typeof ResizeObserver !== 'undefined' && this.renderer.stageCol) {
+      new ResizeObserver(() => this.renderer.fitStage()).observe(this.renderer.stageCol);
+    }
+    requestAnimationFrame(() => this.renderer.fitStage());
   }
 
   hideAllModals() {
-    ['dexModal', 'resultModal', 'restartModal', 'celebModal'].forEach((id) => {
-      document.getElementById(id).hidden = true;
+    ['dexModal', 'resultModal', 'restartModal', 'celebModal', 'postcardModal'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
     });
   }
 
@@ -288,7 +321,7 @@ class PunpunMergeGame {
   syncScores() {
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
-      localStorage.setItem(STORAGE_KEYS.BEST, String(this.bestScore));
+      safeSet(STORAGE_KEYS.BEST, String(this.bestScore));
     }
     document.querySelectorAll('.js-score').forEach((el) => {
       el.textContent = this.score.toLocaleString();
@@ -536,9 +569,10 @@ class PunpunMergeGame {
   }
 
   anyModalOpen() {
-    return ['dexModal', 'resultModal', 'restartModal', 'celebModal'].some(
-      (id) => !document.getElementById(id).hidden
-    );
+    return ['dexModal', 'resultModal', 'restartModal', 'celebModal', 'postcardModal'].some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.hidden;
+    });
   }
 
   dropCurrentBall() {
@@ -731,7 +765,7 @@ class PunpunMergeGame {
       // 合成出 Lv.11 巨无霸·胖胖本尊！
       if (nextIdx === TIERS.length - 1) {
         this.emperorCount++;
-        localStorage.setItem(STORAGE_KEYS.EMPERORS, String(this.emperorCount));
+        safeSet(STORAGE_KEYS.EMPERORS, String(this.emperorCount));
         if (!this.celebratedThisRun) {
           this.celebratedThisRun = true;
           setTimeout(() => {
@@ -1012,7 +1046,7 @@ class PunpunMergeGame {
 
     const isNewBest = this.score >= this.bestScore && this.score > 0;
     this.syncScores();
-    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    safeRemove(STORAGE_KEYS.SESSION);
 
     const maxTier = TIERS[this.maxSessionTier] || TIERS[0];
     document.getElementById('newRecordBadge').hidden = !isNewBest;
@@ -1052,14 +1086,14 @@ class PunpunMergeGame {
     // 硬边阴影主卡片
     g.fillStyle = '#1E2A24';
     g.beginPath();
-    g.roundRect(30, 30, 666, 406, 16);
+    roundRectPath(g, 30, 30, 666, 406, 16);
     g.fill();
 
     g.fillStyle = '#FFFDF7';
     g.strokeStyle = '#1E2A24';
     g.lineWidth = 3;
     g.beginPath();
-    g.roundRect(22, 22, 666, 406, 16);
+    roundRectPath(g, 22, 22, 666, 406, 16);
     g.fill();
     g.stroke();
 
@@ -1096,6 +1130,7 @@ class PunpunMergeGame {
       danger: false,
       time: 0,
     });
+    this.renderer.drawWorldGloss(g, maxTier, maxTier.radius);
     g.restore();
 
     // 右侧战绩数据
@@ -1128,17 +1163,27 @@ class PunpunMergeGame {
     // 底部在线试玩地址条
     g.fillStyle = '#1E2A24';
     g.beginPath();
-    g.roundRect(52, 344, 606, 54, 10);
+    roundRectPath(g, 52, 344, 606, 54, 10);
     g.fill();
 
     g.fillStyle = '#FFD670';
     g.font = '700 15px ui-monospace, SFMono-Regular, Menlo, monospace';
     g.fillText('▶ 在线挑战：https://hicojuxy.github.io/punpun-merge/', 74, 377);
 
-    const link = document.createElement('a');
-    link.download = `punpun-merge-${this.score}.png`;
-    link.href = card.toDataURL('image/png');
-    link.click();
+    const dataUrl = card.toDataURL('image/png');
+    const previewImg = document.getElementById('postcardPreviewImg');
+    const modal = document.getElementById('postcardModal');
+    if (previewImg && modal) {
+      previewImg.src = dataUrl;
+      modal.hidden = false;
+    }
+
+    try {
+      const link = document.createElement('a');
+      link.download = `punpun-merge-${this.score}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch (_) {}
   }
 }
 

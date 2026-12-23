@@ -29,13 +29,17 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  position: fixed;
+  inset: 0;
   background-color: var(--bg-paper);
   background-image:
-    linear-gradient(to right, rgba(30, 42, 36, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 42, 36, 0.05) 1px, transparent 1px);
-  background-size: 32px 32px;
+    radial-gradient(circle at 18% 12%, rgba(255, 224, 150, 0.36), transparent 48%),
+    linear-gradient(to right, rgba(30, 42, 36, 0.048) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 42, 36, 0.048) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
   color: var(--ink);
   font-family: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   user-select: none;
@@ -50,7 +54,7 @@ button {
 
 .app-shell {
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -288,27 +292,31 @@ kbd {
   box-shadow: 0 1px 0 var(--ink);
 }
 
-/* ============ 中央主果冻罐画布 ============ */
+/* ============ 中央主果冻罐画布（全平台防塌缩自适应比例容器） ============ */
 .center-stage-col {
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  container-type: size;
+  position: relative;
 }
 
 .jar-frame {
   position: relative;
-  width: min(100cqw, calc(100cqh * 420 / 620));
-  height: min(100cqh, calc(100cqw * 620 / 420));
+  aspect-ratio: 420 / 620;
+  height: 100%;
+  width: auto;
   max-height: 660px;
-  max-width: calc(660px * 420 / 620);
+  max-width: 100%;
   background: #fffdf8;
   border: 3px solid var(--ink);
-  border-radius: 20px;
-  box-shadow: 8px 8px 0 var(--ink);
+  border-radius: 22px;
+  box-shadow:
+    8px 8px 0 var(--ink),
+    0 18px 38px rgba(30, 42, 36, 0.14);
   overflow: hidden;
   touch-action: none;
 }
@@ -771,27 +779,34 @@ kbd {
     font-size: 13px;
   }
 
-  /* 中央画布自动占满剩余高度且保持 420:620 比例不溢出 */
+  /* 中央画布自动占满剩余高度且保持 420:620 比例，兼容 iOS Safari / 微信 WebView 零塌缩 */
   .arcade-grid {
     display: flex;
-    flex: 1;
+    flex-direction: column;
+    flex: 1 1 0%;
     min-height: 0;
     width: 100%;
+    height: 100%;
     max-width: 440px;
+    max-height: none;
+    gap: 0;
   }
 
   .center-stage-col {
+    flex: 1 1 0%;
     width: 100%;
     height: 100%;
+    min-height: 180px;
   }
 
   .jar-frame {
-    width: min(100cqw, calc(100cqh * 420 / 620));
-    height: min(100cqh, calc(100cqw * 620 / 420));
+    aspect-ratio: 420 / 620;
+    height: 100%;
+    width: auto;
     max-width: 100%;
     max-height: 100%;
     border-width: 2.5px;
-    border-radius: 16px;
+    border-radius: 18px;
     box-shadow: 5px 5px 0 var(--ink);
   }
 
@@ -908,10 +923,28 @@ kbd {
 
 .dex-dialog {
   max-width: 560px;
+  max-height: 86vh;
   max-height: 86dvh;
   display: flex;
   flex-direction: column;
   padding: 16px 18px;
+}
+
+.postcard-dialog {
+  max-width: 460px;
+  text-align: center;
+}
+
+.postcard-preview-img {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  margin: 8px 0 12px;
+  display: block;
+  user-select: auto;
+  -webkit-user-select: auto;
+  -webkit-touch-callout: default;
 }
 
 .modal-head {
