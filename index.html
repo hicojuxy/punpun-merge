@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f1e8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>合成大胖胖 · Punpun Merge | 胖胖猫的果冻工坊</title>
+  <meta name="description" content="以真猫「胖胖 (punpunmaau)」为主角的 Q 弹果冻物理合成休闲小游戏，支持连击猫薄荷充能与三大爽感道具，手机与电脑即点即玩！" />
+  <meta property="og:title" content="合成大胖胖 · Punpun Merge" />
+  <meta property="og:description" content="从一颗芝士冻干合出巨无霸胖胖本尊！支持手机触屏与电脑键鼠，点开即玩。" />
+  <meta property="og:image" content="https://hicojuxy.github.io/punpun-merge/assets/sticker.jpg" />
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ============ 手机端专属紧凑顶栏 (仅 <860px 显示) ============ -->
+    <header class="mobile-topbar">
+      <div class="m-brand-score">
+        <div class="m-title-row">
+          <span class="stamp-tag">🐾 胖胖工坊</span>
+          <h1 class="m-title">合成大胖胖</h1>
+        </div>
+        <div class="m-scores">
+          <div class="m-score-pill primary">
+            <span class="lbl">得分</span>
+            <strong class="val js-score">0</strong>
+          </div>
+          <div class="m-score-pill">
+            <span class="lbl">最高</span>
+            <strong class="val js-best">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-right-tools">
+        <div class="next-mini-box" title="下一颗掉落">
+          <span class="next-mini-lbl">NEXT</span>
+          <img class="next-mini-img js-next-icon" alt="下一个" />
+        </div>
+        <div class="m-icon-btns">
+          <button type="button" class="icon-btn js-btn-dex" aria-label="胖胖图鉴" title="胖胖图鉴与真猫彩蛋">📖</button>
+          <button type="button" class="icon-btn js-btn-sound" aria-label="音效开关" title="音效开关">🔊</button>
+          <button type="button" class="icon-btn js-btn-restart" aria-label="重新开始" title="重新开始">↻</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============ 主体三栏布局（电脑端三栏街机台 / 手机端居中全屏舞台） ============ -->
+    <main class="arcade-grid">
+      <!-- 左栏：品牌印章 + 11 阶进化图鉴盘 + 键鼠操作提示 (桌面端显示) -->
+      <aside class="side-panel left-panel">
+        <div class="workshop-card brand-card">
+          <div class="card-eyebrow">
+            <span class="live-dot"></span>
+            <span>PUNPUNMAAU // ARCADE</span>
+          </div>
+          <div class="title-with-seal">
+            <h1 class="desktop-title">合成大胖胖</h1>
+            <span class="red-seal">胖胖猫</span>
+          </div>
+          <p class="brand-sub">从一颗酥脆芝士冻干开始，Q 弹碰撞合成镇店之宝 <strong>「巨无霸·胖胖本尊」</strong>！</p>
+          <div class="brand-links">
+            <a href="https://github.com/hicojuxy" target="_blank" rel="noopener">🐙 @hicojuxy</a>
+            <span>·</span>
+            <a href="https://punpunmaau.com" target="_blank" rel="noopener">🌐 punpunmaau.com</a>
+          </div>
+        </div>
+
+        <div class="workshop-card evo-card">
+          <div class="card-header-row">
+            <h2>🐾 11 阶进化路线</h2>
+            <button type="button" class="link-pill js-btn-dex">真猫图鉴 →</button>
+          </div>
+          <div id="evoWheel" class="evo-chain-grid" aria-label="进化顺序"></div>
+        </div>
+
+        <div class="workshop-card controls-hint-card">
+          <h3>⌨️ 双端操控贴士</h3>
+          <ul>
+            <li><strong>鼠标 / 触屏</strong>：滑动瞄准落点，松手或点击投放</li>
+            <li><strong>键盘党</strong>：<kbd>←</kbd><kbd>→</kbd> 或 <kbd>A</kbd><kbd>D</kbd> 瞄准，<kbd>空格</kbd> 掉落</li>
+            <li><strong>快捷道具</strong>：数字键 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 一键救场</li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- 中栏：核心果冻玻璃罐舞台 -->
+      <section class="center-stage-col">
+        <div id="stageWrap" class="jar-frame">
+          <!-- 顶部新图鉴解锁轻提示 -->
+          <div id="unlockToast" class="floating-banner unlock-banner" hidden>
+            <img id="unlockToastIcon" src="" alt="" />
+            <span id="unlockToastText">✨ 解锁新图鉴！</span>
+          </div>
+
+          <!-- 道具瞄准引导横幅 -->
+          <div id="aimToast" class="floating-banner aim-banner" hidden>
+            <span id="aimToastText">🐾 点击罐内任意球拍飞它</span>
+            <button id="cancelSkillBtn" type="button" class="mini-cancel-btn">取消</button>
+          </div>
+
+          <!-- 连击狂热角标 -->
+          <div id="comboBadge" class="combo-pill" hidden>🔥 COMBO x2</div>
+
+          <canvas id="gameCanvas" width="420" height="620"></canvas>
+        </div>
+      </section>
+
+      <!-- 右栏：计分板 + 下一个预览 + 猫薄荷能量槽 + 三大道具 (桌面端显示) -->
+      <aside class="side-panel right-panel">
+        <div class="workshop-card scoreboard-card">
+          <div class="top-utility-bar">
+            <span class="mono-tag">SCOREBOARD</span>
+            <div class="utility-btns">
+              <button type="button" class="icon-btn js-btn-dex" title="胖胖图鉴与真猫彩蛋">📖 图鉴</button>
+              <button type="button" class="icon-btn js-btn-sound" title="切换音效">🔊</button>
+              <button type="button" class="icon-btn js-btn-restart" title="重新开始">↻</button>
+            </div>
+          </div>
+
+          <div class="big-score-box">
+            <span class="score-caption">当前得分</span>
+            <div class="big-score-num js-score">0</div>
+          </div>
+
+          <div class="sub-stats-row">
+            <div class="sub-stat">
+              <span class="sub-lbl">🏆 历史最高</span>
+              <strong class="sub-val js-best">0</strong>
+            </div>
+            <div class="sub-stat">
+              <span class="sub-lbl">👑 合成胖胖</span>
+              <strong class="sub-val"><span class="js-emperor-count">0</span> 只</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="workshop-card next-card">
+          <div class="next-row">
+            <div>
+              <span class="mono-tag">UP NEXT</span>
+              <div class="next-tier-name js-next-name">芝士冻干</div>
+            </div>
+            <div class="next-avatar-frame">
+              <img class="js-next-icon" alt="下一颗预览" />
+            </div>
+          </div>
+        </div>
+
+        <div class="workshop-card skills-card">
+          <div class="energy-block">
+            <div class="energy-label-row">
+              <span>🌿 猫薄荷充能 <small>(满格赠道具)</small></span>
+              <strong class="js-energy-text">0%</strong>
+            </div>
+            <div class="energy-track">
+              <div class="energy-fill js-energy-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="desktop-skills-list">
+            <button type="button" class="skill-card-btn" data-skill="shake">
+              <span class="sk-emoji">🌪️</span>
+              <span class="sk-info">
+                <strong>颠一颠 <kbd>1</kbd></strong>
+                <small>摇晃罐子，抖实缝隙促成连消</small>
+              </span>
+              <span class="skill-count">1</span>
+            </button>
+
+            <button type="button" class="skill-card-btn" data-skill="pop">
+              <span class="sk-emoji">🐾</span>
+              <span class="sk-info">
+                <strong>猫爪拍拍 <kbd>2</kbd></strong>
+                <small>点选挡路小球，一爪拍成星尘</small>
+              </span>
+              <span class="skill-count">1</span>
+            </button>
+
+            <button type="button" class="skill-card-btn" data-skill="upgrade">
+              <span class="sk-emoji">🪄</span>
+              <span class="sk-info">
+                <strong>进化逗猫棒 <kbd>3</kbd></strong>
+                <small>点选任意猫球原地升一阶</small>
+              </span>
+              <span class="skill-count">1</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ============ 手机端专属底部能量条与大拇指道具栏 (仅 <860px 显示) ============ -->
+    <footer class="mobile-bottombar">
+      <div class="m-energy-row">
+        <span class="m-energy-lbl">🌿 猫薄荷充能 · 满格送道具</span>
+        <div class="energy-track m-track">
+          <div class="energy-fill js-energy-fill" style="width: 0%"></div>
+        </div>
+        <span class="m-energy-pct js-energy-text">0%</span>
+      </div>
+
+      <div class="m-skills-dock">
+        <button type="button" class="m-skill-pill" data-skill="shake">
+          <span class="m-sk-icon">🌪️</span>
+          <span class="m-sk-name">颠一颠</span>
+          <span class="skill-count">1</span>
+        </button>
+        <button type="button" class="m-skill-pill" data-skill="pop">
+          <span class="m-sk-icon">🐾</span>
+          <span class="m-sk-name">拍一爪</span>
+          <span class="skill-count">1</span>
+        </button>
+        <button type="button" class="m-skill-pill" data-skill="upgrade">
+          <span class="m-sk-icon">🪄</span>
+          <span class="m-sk-name">进化棒</span>
+          <span class="skill-count">1</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ============ 弹窗 1：胖胖图鉴 & 真猫本尊彩蛋馆 ============ -->
+  <div id="dexModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog dex-dialog" role="dialog" aria-modal="true" aria-labelledby="dexTitle">
+      <div class="modal-head">
+        <h2 id="dexTitle">📖 胖胖猫宇宙图鉴</h2>
+        <button id="closeDexBtn" type="button" class="close-x-btn" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="real-punpun-showcase">
+          <div class="real-photos">
+            <img src="./assets/punpun-real.jpg" alt="真猫胖胖照片 1" loading="lazy" />
+            <img src="./assets/punpun-3.jpg" alt="真猫胖胖照片 2" loading="lazy" />
+          </div>
+          <div class="real-bio">
+            <div class="bio-head">
+              <strong>🐱 原型本尊：胖胖 (punpunmaau)</strong>
+              <span id="realCatStamp" class="cert-badge locked">🔒 待合出 Lv.11 点亮金印</span>
+            </div>
+            <p>圆滚滚的奶油橘白英短，拥有标志性的倒 V 雪白包子脸与粉嫩小鼻头。试着在果冻罐里一路合成出 <strong>Lv.11 巨无霸·胖胖本尊</strong> 吧！</p>
+          </div>
+        </div>
+
+        <div id="dexGrid" class="dex-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 弹窗 2：首次合出 Lv.11 胖胖本尊金色庆典 ============ -->
+  <div id="celebModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog celeb-dialog" role="dialog" aria-modal="true">
+      <div class="celeb-crown">👑</div>
+      <h2>胖胖本尊驾到！！</h2>
+      <p class="celeb-sub">太强了！你成功合成出了 Lv.11 <strong>巨无霸·胖胖本尊</strong>，真猫认证金印章已点亮！</p>
+      <div class="celeb-photo-wrap">
+        <img src="./assets/punpun-real.jpg" alt="胖胖本尊认证" />
+        <span class="celeb-stamp">胖胖认证 · 特等铲屎官</span>
+      </div>
+      <div class="modal-actions">
+        <button id="celebContinueBtn" type="button" class="primary-btn">继续冲更高分 →</button>
+        <button id="celebCardBtn" type="button" class="secondary-btn">📸 保存纪念明信片</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 弹窗 3：本局结束与战绩明信片 ============ -->
+  <div id="resultModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog result-dialog" role="dialog" aria-modal="true">
+      <div id="newRecordBadge" class="record-ribbon" hidden>🎉 新纪录达成！</div>
+      <h2>罐子装满猫猫啦！</h2>
+      <p class="result-sub">今日份撸猫解压结算单</p>
+
+      <div class="result-hero-box">
+        <img id="finalMaxIcon" src="" alt="本局最高合成" />
+        <div>
+          <span class="res-lbl">本局最高解锁</span>
+          <strong id="finalMaxName" class="res-max-name">奶盖团子猫</strong>
+        </div>
+      </div>
+
+      <div class="result-scores-grid">
+        <div class="res-stat">
+          <span>本局得分</span>
+          <strong id="finalScore">0</strong>
+        </div>
+        <div class="res-stat">
+          <span>历史最高</span>
+          <strong id="finalBest">0</strong>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="playAgainBtn" type="button" class="primary-btn">🐾 再来一局</button>
+        <button id="saveCardBtn" type="button" class="secondary-btn">📸 生成战绩明信片</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 弹窗 4：防误触重开确认框 ============ -->
+  <div id="restartModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog mini-dialog" role="dialog" aria-modal="true">
+      <h3>要清空果冻罐重开一局吗？</h3>
+      <p>当前的连击与盘面进度将会重新洗牌。</p>
+      <div class="modal-actions">
+        <button id="confirmRestartBtn" type="button" class="primary-btn">确定重开</button>
+        <button id="cancelRestartBtn" type="button" class="secondary-btn">继续当前局</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

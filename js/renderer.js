@@ -1,0 +1,924 @@
+// 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存 & 果冻形变特效渲染器
+
+import { TIERS, WORLD } from './config.js';
+
+export class Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.spriteCache = new Map();
+    this.previewCache = new Map();
+    this.resize();
+  }
+
+  resize() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.canvas.width = Math.round(WORLD.WIDTH * this.dpr);
+    this.canvas.height = Math.round(WORLD.HEIGHT * this.dpr);
+    this.spriteCache.clear();
+  }
+
+  // 生成单阶角色的高精度离屏底图（不含眨眼/动态嘴型，保证 120fps 零卡顿）
+  getBaseSprite(tierIndex) {
+    if (this.spriteCache.has(tierIndex)) {
+      return this.spriteCache.get(tierIndex);
+    }
+    const tier = TIERS[tierIndex];
+    const r = tier.radius;
+    // 留出耳朵/皇冠探出圆周的边距
+    const pad = Math.ceil(r * 0.34) + 6;
+    const size = (r + pad) * 2;
+    const off = document.createElement('canvas');
+    off.width = Math.round(size * this.dpr);
+    off.height = Math.round(size * this.dpr);
+    const g = off.getContext('2d');
+    g.scale(this.dpr, this.dpr);
+    g.translate(r + pad, r + pad);
+
+    this.drawCharacterBase(g, tier, r);
+
+    const entry = { canvas: off, half: r + pad };
+    this.spriteCache.set(tierIndex, entry);
+    return entry;
+  }
+
+  // 生成用于 UI（下一个球预览、进化环、图鉴）的静态完整头像 DataURL
+  getIconDataURL(tierIndex, pixelSize = 72) {
+    const key = `${tierIndex}_${pixelSize}`;
+    if (this.previewCache.has(key)) return this.previewCache.get(key);
+
+    const tier = TIERS[tierIndex];
+    const off = document.createElement('canvas');
+    off.width = pixelSize * 2;
+    off.height = pixelSize * 2;
+    const g = off.getContext('2d');
+    const r = tier.radius;
+    const maxExtent = r * 1.28;
+    const scale = (pixelSize * 0.88) / maxExtent;
+
+    g.translate(pixelSize, pixelSize + (tierIndex >= 4 ? pixelSize * 0.04 : 0));
+    g.scale(scale, scale);
+
+    this.drawCharacterBase(g, tier, r);
+    this.drawFace(g, tier, r, { blinking: false, happy: tierIndex === 10, shock: false, danger: false, time: 0 });
+
+    const url = off.toDataURL('image/png');
+    this.previewCache.set(key, url);
+    return url;
+  }
+
+  drawCharacterBase(g, tier, r) {
+    const isCat = tier.level >= 5;
+
+    // 1. 猫咪外探双耳（位于球体底层后方，软萌圆润猫耳）
+    if (isCat) {
+      const earSpread = 0.62;
+      const earInnerR = r * 0.88;
+      const earTipR = r * 1.19;
+      [-1, 1].forEach((side) => {
+        const aMid = -Math.PI / 2 + side * earSpread;
+        const a1 = aMid - side * 0.28;
+        const a2 = aMid + side * 0.26;
+
+        let earFill = tier.bg;
+        if (tier.kind === 'cat-mocha') earFill = tier.accent;
+        if (tier.kind === 'cat-calico') earFill = side < 0 ? tier.accent : tier.accent2;
+        if (tier.level >= 8) earFill = tier.bgDark;
+
+        g.beginPath();
+        g.moveTo(Math.cos(a1) * earInnerR, Math.sin(a1) * earInnerR);
+        g.quadraticCurveTo(
+          Math.cos(aMid) * (earTipR * 1.06),
+          Math.sin(aMid) * (earTipR * 1.06),
+          Math.cos(a2) * earInnerR,
+          Math.sin(a2) * earInnerR
+        );
+        g.closePath();
+        g.fillStyle = earFill;
+        g.fill();
+        g.lineWidth = Math.max(2.2, r * 0.055);
+        g.strokeStyle = tier.rim;
+        g.lineJoin = 'round';
+        g.stroke();
+
+        // 粉嫩内耳蜗
+        g.beginPath();
+        const ia1 = aMid - side * 0.15;
+        const ia2 = aMid + side * 0.14;
+        g.moveTo(Math.cos(ia1) * (earInnerR * 0.96), Math.sin(ia1) * (earInnerR * 0.96));
+        g.quadraticCurveTo(
+          Math.cos(aMid) * (earTipR * 0.95),
+          Math.sin(aMid) * (earTipR * 0.95),
+          Math.cos(ia2) * (earInnerR * 0.96),
+          Math.sin(ia2) * (earInnerR * 0.96)
+        );
+        g.closePath();
+        g.fillStyle = '#FFAEC0';
+        g.fill();
+      });
+    }
+
+    // 2. 小鱼干尾鳍（Lv.3）
+    if (tier.kind === 'fish') {
+      g.save();
+      g.beginPath();
+      g.moveTo(r * 0.82, 0);
+      g.quadraticCurveTo(r * 1.18, -r * 0.36, r * 1.12, -r * 0.06);
+      g.quadraticCurveTo(r * 1.18, r * 0.36, r * 0.82, 0);
+      g.fillStyle = tier.bgDark;
+      g.fill();
+      g.lineWidth = 2.2;
+      g.strokeStyle = tier.rim;
+      g.stroke();
+      g.restore();
+    }
+
+    // 3. 主球体水润果冻渐变填充
+    g.save();
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    const grad = g.createRadialGradient(-r * 0.28, -r * 0.32, r * 0.12, 0, 0, r);
+    grad.addColorStop(0, tier.bg);
+    grad.addColorStop(0.78, tier.bg);
+    grad.addColorStop(1, tier.bgDark);
+    g.fillStyle = grad;
+    g.fill();
+
+    // 裁剪球体内部绘制各阶花纹
+    g.clip();
+
+    // === 各阶专属纹理 ===
+    if (tier.kind === 'snack-cube') {
+      // 芝士冻干小气孔
+      g.fillStyle = tier.bgDark;
+      [[-0.36, -0.25, 0.13], [0.38, -0.3, 0.1], [-0.28, 0.42, 0.09], [0.32, 0.36, 0.12]].forEach(([px, py, pr]) => {
+        g.beginPath();
+        g.arc(px * r, py * r, pr * r, 0, Math.PI * 2);
+        g.fill();
+      });
+    } else if (tier.kind === 'yarn') {
+      // 毛线球交叉绕线纹
+      g.strokeStyle = tier.bgDark;
+      g.lineWidth = 2.2;
+      [-0.45, -0.15, 0.15, 0.45].forEach((off) => {
+        g.beginPath();
+        g.arc(off * r, -r * 0.2, r * 0.95, 0.3, 2.5);
+        g.stroke();
+      });
+      g.strokeStyle = tier.accent;
+      g.lineWidth = 1.8;
+      [-0.3, 0.05, 0.4].forEach((off) => {
+        g.beginPath();
+        g.arc(-r * 0.2, off * r, r * 0.9, -0.8, 1.2);
+        g.stroke();
+      });
+    } else if (tier.kind === 'fish') {
+      // 小鱼鳞片弧线
+      g.strokeStyle = tier.accent;
+      g.lineWidth = 2;
+      [[0.22, -0.18], [0.38, 0.05], [0.22, 0.26]].forEach(([fx, fy]) => {
+        g.beginPath();
+        g.arc(fx * r, fy * r, r * 0.16, -Math.PI * 0.45, Math.PI * 0.45);
+        g.stroke();
+      });
+    } else if (tier.kind === 'paw') {
+      // 猫爪粉红掌垫麻薯
+      g.fillStyle = tier.accent;
+      // 主肉垫
+      g.beginPath();
+      g.ellipse(0, r * 0.22, r * 0.34, r * 0.26, 0, 0, Math.PI * 2);
+      g.fill();
+      // 四颗小趾豆
+      [[-0.42, -0.14, -0.3], [-0.15, -0.34, -0.1], [0.15, -0.34, 0.1], [0.42, -0.14, 0.3]].forEach(([bx, by, rot]) => {
+        g.beginPath();
+        g.ellipse(bx * r, by * r, r * 0.13, r * 0.17, rot, 0, Math.PI * 2);
+        g.fill();
+      });
+    } else if (tier.kind === 'cat-mocha') {
+      // 暹罗/重点色面具浅斑
+      g.fillStyle = 'rgba(110, 78, 55, 0.28)';
+      g.beginPath();
+      g.ellipse(0, r * 0.06, r * 0.48, r * 0.36, 0, 0, Math.PI * 2);
+      g.fill();
+    } else if (tier.kind === 'cat-calico') {
+      // 三花猫左右额头圆斑
+      g.fillStyle = tier.accent;
+      g.beginPath();
+      g.arc(-r * 0.56, -r * 0.52, r * 0.46, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = tier.accent2;
+      g.beginPath();
+      g.arc(r * 0.58, -r * 0.48, r * 0.42, 0, Math.PI * 2);
+      g.fill();
+    } else if (tier.level >= 8) {
+      // === 胖胖本尊标志性毛色：奶油橘底 + 雪白倒 V 字开脸包子腮 + 白肚皮 + 额头 M 虎斑 ===
+      g.fillStyle = tier.accent; // 雪白奶油毛色
+      g.beginPath();
+      // 从眉心倒 V 向下舒展包裹圆鼓鼓的包子脸颊与下巴肚皮
+      g.moveTo(0, -r * 0.22);
+      g.quadraticCurveTo(r * 0.26, r * 0.04, r * 0.78, r * 0.24);
+      g.arc(0, 0, r * 1.05, 0.24, Math.PI - 0.24, false);
+      g.quadraticCurveTo(-r * 0.26, r * 0.04, 0, -r * 0.22);
+      g.closePath();
+      g.fill();
+
+      // 额头经典橘猫 M 型三条暖虎斑纹
+      g.strokeStyle = tier.bgDark;
+      g.lineCap = 'round';
+      g.lineWidth = Math.max(3, r * 0.065);
+      [-0.22, 0, 0.22].forEach((tx, idx) => {
+        const topY = -r * 0.84;
+        const botY = idx === 1 ? -r * 0.46 : -r * 0.52;
+        g.beginPath();
+        g.moveTo(tx * r * 1.15, topY);
+        g.lineTo(tx * r * 0.78, botY);
+        g.stroke();
+      });
+
+      // 两侧脸颊浅橘虎斑小腮纹
+      [-1, 1].forEach((side) => {
+        g.beginPath();
+        g.moveTo(side * r * 0.72, -r * 0.14);
+        g.lineTo(side * r * 0.94, -r * 0.18);
+        g.moveTo(side * r * 0.76, -r * 0.01);
+        g.lineTo(side * r * 0.96, -r * 0.02);
+        g.stroke();
+      });
+
+      // 底部两只软萌雪白小揣手肉球
+      g.fillStyle = '#FFFFFF';
+      g.strokeStyle = tier.rim;
+      g.lineWidth = Math.max(2, r * 0.036);
+      [-0.32, 0.32].forEach((px) => {
+        g.beginPath();
+        g.ellipse(px * r, r * 0.78, r * 0.17, r * 0.12, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      });
+    }
+
+    // Lv.10 红色项圈与金铃铛
+    if (tier.kind === 'cat-cool') {
+      g.strokeStyle = '#C94A38';
+      g.lineWidth = r * 0.09;
+      g.beginPath();
+      g.arc(0, r * 0.22, r * 0.56, 0.45, Math.PI - 0.45);
+      g.stroke();
+
+      g.fillStyle = '#F6C84C';
+      g.strokeStyle = tier.rim;
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.arc(0, r * 0.76, r * 0.11, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+
+    // Lv.11 胖胖猫皇专属围兜金铃铛 + 璀璨金色内光晕
+    if (tier.kind === 'cat-emperor') {
+      const innerGlow = g.createRadialGradient(0, 0, r * 0.65, 0, 0, r);
+      innerGlow.addColorStop(0, 'rgba(255, 220, 120, 0)');
+      innerGlow.addColorStop(1, 'rgba(255, 210, 90, 0.25)');
+      g.fillStyle = innerGlow;
+      g.fillRect(-r, -r, r * 2, r * 2);
+    }
+
+    // 4. 顶部水润果冻高光月牙（让每个球都有 Q 弹糖果质感）
+    g.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    g.beginPath();
+    g.ellipse(-r * 0.34, -r * 0.46, r * 0.26, r * 0.12, -0.52, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.arc(-r * 0.58, -r * 0.22, r * 0.065, 0, Math.PI * 2);
+    g.fill();
+
+    // 底部柔和暗部反光
+    const rimShadow = g.createLinearGradient(0, r * 0.4, 0, r);
+    rimShadow.addColorStop(0, 'rgba(30, 20, 10, 0)');
+    rimShadow.addColorStop(1, 'rgba(30, 20, 10, 0.12)');
+    g.fillStyle = rimShadow;
+    g.fillRect(-r, r * 0.4, r * 2, r * 0.6);
+
+    g.restore();
+
+    // 5. 主圆精致深色外描边
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.lineWidth = Math.max(2.2, r * 0.048);
+    g.strokeStyle = tier.rim;
+    g.stroke();
+
+    // 6. 头顶外挂小装饰（Lv.9 迷你快递纸箱帽 / Lv.11 悬浮黄金小鱼皇冠）
+    if (tier.kind === 'cat-box') {
+      g.save();
+      g.translate(0, -r * 0.94);
+      g.rotate(-0.06);
+      const bw = r * 0.54;
+      const bh = r * 0.26;
+      g.fillStyle = '#D7A876';
+      g.strokeStyle = tier.rim;
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
+      g.fill();
+      g.stroke();
+      // 纸箱折页耳朵
+      g.beginPath();
+      g.moveTo(-bw / 2, -bh / 2);
+      g.lineTo(-bw * 0.72, -bh * 0.95);
+      g.moveTo(bw / 2, -bh / 2);
+      g.lineTo(bw * 0.72, -bh * 0.95);
+      g.stroke();
+      g.restore();
+    } else if (tier.kind === 'cat-emperor') {
+      g.save();
+      g.translate(0, -r * 1.02);
+      const cw = r * 0.46;
+      const ch = r * 0.26;
+      g.beginPath();
+      g.moveTo(-cw / 2, ch / 2);
+      g.lineTo(-cw * 0.58, -ch * 0.45);
+      g.lineTo(-cw * 0.18, 0);
+      g.lineTo(0, -ch * 0.72);
+      g.lineTo(cw * 0.18, 0);
+      g.lineTo(cw * 0.58, -ch * 0.45);
+      g.lineTo(cw / 2, ch / 2);
+      g.closePath();
+      g.fillStyle = '#FFD54F';
+      g.fill();
+      g.lineWidth = 2.6;
+      g.strokeStyle = tier.rim;
+      g.lineJoin = 'round';
+      g.stroke();
+      // 皇冠红宝石
+      g.beginPath();
+      g.arc(0, ch * 0.08, r * 0.045, 0, Math.PI * 2);
+      g.fillStyle = '#E5534B';
+      g.fill();
+      g.restore();
+    }
+  }
+
+  // 实时动态五官与表情绘制（眨眼、受惊 >_<、开心 ^ω^、墨镜、胖胖琥珀大眼）
+  drawFace(g, tier, r, state) {
+    // 猫爪麻薯把表情画在偏下方更可爱
+    const faceY = tier.kind === 'paw' ? r * 0.24 : (tier.level >= 8 ? r * 0.02 : r * 0.04);
+    const eyeSpread = tier.level >= 8 ? r * 0.31 : r * 0.29;
+    const eyeY = faceY - r * 0.08;
+    const isCat = tier.level >= 5;
+
+    // 粉红腮红团
+    g.fillStyle = tier.blush;
+    g.globalAlpha = 0.48;
+    [-1, 1].forEach((side) => {
+      g.beginPath();
+      g.ellipse(side * (eyeSpread + r * 0.12), eyeY + r * 0.15, r * 0.11, r * 0.068, 0, 0, Math.PI * 2);
+      g.fill();
+    });
+    g.globalAlpha = 1;
+
+    g.strokeStyle = tier.rim;
+    g.fillStyle = tier.rim;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    // === 眼睛 ===
+    if (tier.kind === 'cat-cool' && !state.shock && !state.danger) {
+      // Lv.10 酷炫像素墨镜
+      const gw = r * 0.31;
+      const gh = r * 0.21;
+      g.fillStyle = '#241F21';
+      g.strokeStyle = tier.rim;
+      g.lineWidth = Math.max(2, r * 0.035);
+      // 镜梁
+      g.beginPath();
+      g.moveTo(-eyeSpread, eyeY - gh * 0.15);
+      g.lineTo(eyeSpread, eyeY - gh * 0.15);
+      g.stroke();
+      [-1, 1].forEach((side) => {
+        const gx = side * eyeSpread - gw / 2;
+        const gy = eyeY - gh / 2;
+        g.beginPath();
+        g.roundRect(gx, gy, gw, gh, 5);
+        g.fill();
+        g.stroke();
+        // 墨镜斜反光条
+        g.strokeStyle = 'rgba(255,255,255,0.65)';
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.moveTo(gx + gw * 0.22, gy + gh * 0.75);
+        g.lineTo(gx + gw * 0.56, gy + gh * 0.22);
+        g.stroke();
+        g.strokeStyle = tier.rim;
+      });
+    } else if (state.shock) {
+      // 撞击受惊挤眼 > <
+      g.lineWidth = Math.max(2.2, r * 0.052);
+      [-1, 1].forEach((side) => {
+        const ex = side * eyeSpread;
+        const s = r * 0.095;
+        g.beginPath();
+        g.moveTo(ex - side * s, eyeY - s * 0.8);
+        g.lineTo(ex + side * s * 0.7, eyeY);
+        g.lineTo(ex - side * s, eyeY + s * 0.8);
+        g.stroke();
+      });
+    } else if (state.happy || (tier.kind === 'cat-box' && !state.danger)) {
+      // 开心弯弯笑眼 / 纸箱胖打盹眯眯眼 ^ ^
+      g.lineWidth = Math.max(2.2, r * 0.052);
+      [-1, 1].forEach((side) => {
+        g.beginPath();
+        g.arc(side * eyeSpread, eyeY + r * 0.04, r * 0.105, Math.PI * 1.15, Math.PI * 1.85);
+        g.stroke();
+      });
+    } else if (state.blinking) {
+      // 自然眨眼横弧线
+      g.lineWidth = Math.max(2, r * 0.048);
+      [-1, 1].forEach((side) => {
+        g.beginPath();
+        g.moveTo(side * eyeSpread - r * 0.09, eyeY);
+        g.quadraticCurveTo(side * eyeSpread, eyeY + r * 0.04, side * eyeSpread + r * 0.09, eyeY);
+        g.stroke();
+      });
+    } else if (tier.level >= 8) {
+      // === 胖胖本尊标志性琥珀黄铜大圆眼 ===
+      const er = state.danger ? r * 0.135 : r * 0.122;
+      [-1, 1].forEach((side) => {
+        const ex = side * eyeSpread;
+        // 琥珀虹膜
+        g.beginPath();
+        g.arc(ex, eyeY, er, 0, Math.PI * 2);
+        g.fillStyle = '#D8973C';
+        g.fill();
+        g.lineWidth = Math.max(1.8, r * 0.032);
+        g.strokeStyle = tier.rim;
+        g.stroke();
+
+        // 深色圆润猫瞳孔
+        g.beginPath();
+        g.ellipse(ex, eyeY, er * (state.danger ? 0.45 : 0.62), er * 0.78, 0, 0, Math.PI * 2);
+        g.fillStyle = '#231812';
+        g.fill();
+
+        // 双颗星光眼神高光
+        g.fillStyle = '#FFFFFF';
+        g.beginPath();
+        g.arc(ex - er * 0.3, eyeY - er * 0.3, er * 0.28, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.arc(ex + er * 0.26, eyeY + er * 0.26, er * 0.14, 0, Math.PI * 2);
+        g.fill();
+      });
+    } else {
+      // 低阶萌物灵动圆豆眼
+      const er = Math.max(2.6, r * (state.danger ? 0.125 : 0.105));
+      [-1, 1].forEach((side) => {
+        const ex = side * eyeSpread;
+        g.beginPath();
+        g.arc(ex, eyeY, er, 0, Math.PI * 2);
+        g.fillStyle = tier.rim;
+        g.fill();
+
+        g.beginPath();
+        g.arc(ex - er * 0.28, eyeY - er * 0.28, er * 0.36, 0, Math.PI * 2);
+        g.fillStyle = '#FFFFFF';
+        g.fill();
+      });
+    }
+
+    // === 粉嫩小鼻头与嘴巴 ===
+    const mouthY = eyeY + r * 0.14;
+    if (isCat) {
+      // 胖胖标志性粉嫩小三角鼻头
+      const nw = Math.max(3.5, r * 0.085);
+      const nh = Math.max(2.6, r * 0.062);
+      g.beginPath();
+      g.moveTo(-nw, mouthY - nh * 0.5);
+      g.quadraticCurveTo(0, mouthY - nh * 0.9, nw, mouthY - nh * 0.5);
+      g.quadraticCurveTo(0, mouthY + nh * 0.9, -nw, mouthY - nh * 0.5);
+      g.fillStyle = '#F78C9A';
+      g.fill();
+
+      // 猫咪 ω 小嘴
+      const mw = Math.max(4, r * 0.085);
+      g.strokeStyle = tier.rim;
+      g.lineWidth = Math.max(1.8, r * 0.036);
+      g.beginPath();
+      g.moveTo(-mw * 1.5, mouthY + nh * 0.85);
+      g.quadraticCurveTo(-mw * 0.75, mouthY + nh * 1.9, 0, mouthY + nh * 0.65);
+      g.quadraticCurveTo(mw * 0.75, mouthY + nh * 1.9, mw * 1.5, mouthY + nh * 0.85);
+      g.stroke();
+
+      // 开心或贪吃（Lv.8）时露出粉红小舌尖
+      if (state.happy || tier.kind === 'cat-ginger') {
+        g.beginPath();
+        g.arc(0, mouthY + nh * 1.5, mw * 0.68, 0, Math.PI);
+        g.fillStyle = '#FF7B8B';
+        g.fill();
+      }
+
+      // 两侧软萌小胡须
+      if (r >= 55) {
+        g.strokeStyle = 'rgba(74, 53, 37, 0.48)';
+        g.lineWidth = Math.max(1.4, r * 0.024);
+        [-1, 1].forEach((side) => {
+          g.beginPath();
+          g.moveTo(side * r * 0.46, mouthY + r * 0.01);
+          g.lineTo(side * r * 0.68, mouthY - r * 0.03);
+          g.moveTo(side * r * 0.46, mouthY + r * 0.09);
+          g.lineTo(side * r * 0.69, mouthY + r * 0.11);
+          g.stroke();
+        });
+      }
+    } else {
+      // 小零食阶层的呆萌微笑嘴
+      g.strokeStyle = tier.rim;
+      g.lineWidth = Math.max(1.8, r * 0.055);
+      g.beginPath();
+      if (state.danger) {
+        g.arc(0, mouthY + r * 0.07, r * 0.07, Math.PI * 1.1, Math.PI * 1.9);
+      } else {
+        g.arc(0, mouthY - r * 0.01, r * 0.085, 0.2, Math.PI - 0.2);
+      }
+      g.stroke();
+    }
+
+    // 纸箱打盹胖的小呼噜睡眠气泡
+    if (tier.kind === 'cat-box' && !state.shock && !state.danger && !state.happy) {
+      const bubbleR = r * (0.09 + Math.sin(state.time * 3.2) * 0.028);
+      g.fillStyle = 'rgba(220, 245, 255, 0.72)';
+      g.strokeStyle = 'rgba(77, 45, 20, 0.45)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.arc(r * 0.16, mouthY - r * 0.02, bubbleR, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+
+    // 危机警戒冷汗水滴 💧
+    if (state.danger) {
+      g.save();
+      g.translate(eyeSpread + r * 0.14, eyeY - r * 0.18);
+      const sw = Math.max(4, r * 0.09);
+      g.beginPath();
+      g.moveTo(0, -sw);
+      g.quadraticCurveTo(sw * 0.85, sw * 0.2, 0, sw);
+      g.quadraticCurveTo(-sw * 0.85, sw * 0.2, 0, -sw);
+      g.fillStyle = '#5CC8FF';
+      g.fill();
+      g.lineWidth = 1.4;
+      g.strokeStyle = '#1E5B7A';
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  // 主场景完整帧绘制
+  render(game) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    // 屏幕震动 / 颠一颠位移偏移
+    if (game.shakeOffset.x !== 0 || game.shakeOffset.y !== 0) {
+      ctx.translate(game.shakeOffset.x, game.shakeOffset.y);
+    }
+
+    // 1. 罐体暖奶油纸格纹底色
+    this.drawBackground(ctx, game);
+
+    // 2. 顶部警戒虚线与危机红光脉动
+    this.drawDangerLine(ctx, game);
+
+    // 3. 待投放猫球与瞄准激光虚线（道具瞄准模式时隐藏投放球，改画道具准星提示）
+    if (!game.activeSkillMode && !game.gameOver) {
+      this.drawDropper(ctx, game);
+    }
+
+    // 4. 所有物理果冻猫球
+    for (let i = 0; i < game.balls.length; i++) {
+      this.drawBall(ctx, game.balls[i], game);
+    }
+
+    // 5. 合成冲击波、糖霜粒子、猫爪拍击特效与浮动大字
+    this.drawEffects(ctx, game);
+
+    // 6. 道具瞄准模式覆盖提示与高亮圈
+    if (game.activeSkillMode) {
+      this.drawSkillTargeting(ctx, game);
+    }
+
+    ctx.restore();
+  }
+
+  drawBackground(ctx, game) {
+    // 温暖奶油玻璃罐背景
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, WORLD.HEIGHT);
+    bgGrad.addColorStop(0, '#FFFDF8');
+    bgGrad.addColorStop(0.22, '#FAF5EA');
+    bgGrad.addColorStop(1, '#F3EAD8');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+    // 工坊细方格纸暗纹（呼应 hicojuxy 个人主页 banner.svg 格纹美学）
+    ctx.strokeStyle = 'rgba(30, 42, 36, 0.042)';
+    ctx.lineWidth = 1;
+    const grid = 28;
+    ctx.beginPath();
+    for (let x = grid; x < WORLD.WIDTH; x += grid) {
+      ctx.moveTo(x, WORLD.DANGER_Y);
+      ctx.lineTo(x, WORLD.HEIGHT - WORLD.FLOOR_PAD);
+    }
+    for (let y = WORLD.DANGER_Y; y < WORLD.HEIGHT - WORLD.FLOOR_PAD; y += grid) {
+      ctx.moveTo(WORLD.WALL_PAD, y);
+      ctx.lineTo(WORLD.WIDTH - WORLD.WALL_PAD, y);
+    }
+    ctx.stroke();
+
+    // 罐底温暖木质软垫台面
+    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
+    ctx.fillStyle = '#E3D3BA';
+    ctx.fillRect(0, floorY, WORLD.WIDTH, WORLD.FLOOR_PAD + 4);
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(WORLD.WIDTH, floorY);
+    ctx.strokeStyle = 'rgba(74, 53, 37, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 左右玻璃罐内侧高光竖条
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillRect(4, WORLD.DANGER_Y, 4, floorY - WORLD.DANGER_Y - 8);
+    ctx.fillRect(WORLD.WIDTH - 8, WORLD.DANGER_Y, 3, floorY - WORLD.DANGER_Y - 8);
+
+    // Fever 狂热连击边框微光
+    if (game.combo >= 3) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(232, 132, 74, ${0.18 + Math.sin(game.elapsed * 8) * 0.08})`;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, WORLD.WIDTH - 8, WORLD.HEIGHT - 8);
+      ctx.restore();
+    }
+  }
+
+  drawDangerLine(ctx, game) {
+    const ratio = Math.min(1, game.dangerTimer / WORLD.DANGER_LIMIT);
+    const pulse = ratio > 0 ? 0.45 + 0.45 * Math.sin(game.elapsed * 14) : 0.24;
+
+    if (ratio > 0) {
+      const warnGrad = ctx.createLinearGradient(0, WORLD.DANGER_Y - 36, 0, WORLD.DANGER_Y + 32);
+      warnGrad.addColorStop(0, 'rgba(217, 83, 79, 0)');
+      warnGrad.addColorStop(0.5, `rgba(217, 83, 79, ${0.18 * ratio})`);
+      warnGrad.addColorStop(1, 'rgba(217, 83, 79, 0)');
+      ctx.fillStyle = warnGrad;
+      ctx.fillRect(0, WORLD.DANGER_Y - 36, WORLD.WIDTH, 68);
+    }
+
+    ctx.save();
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = -game.elapsed * 18;
+    ctx.strokeStyle = ratio > 0 ? `rgba(209, 67, 56, ${0.55 + pulse * 0.45})` : 'rgba(163, 77, 54, 0.28)';
+    ctx.lineWidth = ratio > 0 ? 2.4 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(WORLD.WALL_PAD, WORLD.DANGER_Y);
+    ctx.lineTo(WORLD.WIDTH - WORLD.WALL_PAD, WORLD.DANGER_Y);
+    ctx.stroke();
+    ctx.restore();
+
+    if (ratio > 0.08) {
+      const leftSec = Math.max(0, WORLD.DANGER_LIMIT - game.dangerTimer).toFixed(1);
+      ctx.save();
+      ctx.fillStyle = '#C94038';
+      ctx.font = '700 12px "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`⚠️ 快满啦 ${leftSec}s（可用道具救场！）`, WORLD.WIDTH - 16, WORLD.DANGER_Y - 8);
+      ctx.restore();
+    }
+  }
+
+  drawDropper(ctx, game) {
+    const tierIndex = game.currentTier;
+    const tier = TIERS[tierIndex];
+    const r = tier.radius;
+    const x = game.aimX;
+    const y = WORLD.DROP_Y;
+    const ready = game.dropCooldown <= 0;
+
+    // 垂直瞄准虚线（直达当前 x 下方最高障碍球表面或地面）
+    let hitY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
+    for (const b of game.balls) {
+      const dx = Math.abs(b.x - x);
+      if (dx < b.radius + r * 0.35) {
+        const candidate = b.y - b.radius;
+        if (candidate < hitY && candidate > y) hitY = candidate;
+      }
+    }
+
+    ctx.save();
+    ctx.setLineDash([5, 6]);
+    ctx.strokeStyle = ready ? 'rgba(36, 69, 54, 0.32)' : 'rgba(36, 69, 54, 0.12)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 0.6);
+    ctx.lineTo(x, hitY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 落点小圆点提示
+    if (ready) {
+      ctx.fillStyle = tier.bgDark;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(x, hitY - 3, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // 顶部可爱猫爪夹子
+    ctx.strokeStyle = '#4A3525';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, Math.max(12, y - r - 4));
+    ctx.stroke();
+
+    // 待投放球本体（冷却期以弹性放大淡入）
+    const appearScale = ready ? 1 : Math.max(0.25, 1 - game.dropCooldown / WORLD.DROP_COOLDOWN);
+    ctx.translate(x, y);
+    ctx.scale(appearScale, appearScale);
+    if (!ready) ctx.globalAlpha = 0.62;
+
+    const sprite = this.getBaseSprite(tierIndex);
+    ctx.drawImage(sprite.canvas, -sprite.half, -sprite.half, sprite.half * 2, sprite.half * 2);
+    this.drawFace(ctx, tier, r, {
+      blinking: false,
+      happy: false,
+      shock: false,
+      danger: false,
+      time: game.elapsed,
+    });
+    ctx.restore();
+  }
+
+  drawBall(ctx, b, game) {
+    const tier = TIERS[b.tierIndex];
+    const sprite = this.getBaseSprite(b.tierIndex);
+
+    ctx.save();
+    // 警戒线慌张微颤
+    const jitterX = b.inDanger ? Math.sin(game.elapsed * 42 + b.id) * 1.4 : 0;
+    ctx.translate(b.x + jitterX, b.y);
+
+    // 1. 诞生 Q 弹缩放
+    if (b.spawnScale !== 1) {
+      ctx.scale(b.spawnScale, b.spawnScale);
+    }
+
+    // 2. 碰撞果冻挤压形变 (Squash & Stretch：沿撞击法线压扁，垂直方向拉伸保持面积守恒)
+    if (Math.abs(b.squash) > 0.003) {
+      const sq = Math.max(-0.24, Math.min(0.24, b.squash));
+      const scaleNormal = 1 - sq;
+      const scaleTangent = 1 / scaleNormal;
+      ctx.rotate(b.squashAngle);
+      ctx.scale(scaleNormal, scaleTangent);
+      ctx.rotate(-b.squashAngle);
+    }
+
+    // 3. 刚体自身滚动角度
+    ctx.rotate(b.angle);
+
+    // 绘制缓存底图
+    ctx.drawImage(sprite.canvas, -sprite.half, -sprite.half, sprite.half * 2, sprite.half * 2);
+
+    // 绘制实时鲜活表情
+    this.drawFace(ctx, tier, b.radius, {
+      blinking: b.blinkDur > 0,
+      happy: b.happyTimer > 0,
+      shock: b.shockTimer > 0,
+      danger: b.inDanger,
+      time: game.elapsed + b.id * 0.7,
+    });
+
+    // 刚合成瞬间的水润闪白柔光罩
+    if (b.flashAlpha > 0.01) {
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 245, ${b.flashAlpha})`;
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  drawSkillTargeting(ctx, game) {
+    const mode = game.activeSkillMode; // 'pop' | 'upgrade'
+    const accent = mode === 'pop' ? '#E05A47' : '#2E8B67';
+
+    for (const b of game.balls) {
+      const eligible = mode === 'pop' || b.tierIndex < TIERS.length - 1;
+      if (!eligible) continue;
+
+      const isHovered = game.hoveredBallId === b.id;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.beginPath();
+      const pulseR = b.radius + 5 + Math.sin(game.elapsed * 7 + b.id) * 2.5;
+      ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = isHovered ? accent : 'rgba(36, 69, 54, 0.45)';
+      ctx.lineWidth = isHovered ? 3.2 : 1.8;
+      ctx.stroke();
+
+      if (isHovered) {
+        ctx.fillStyle = mode === 'pop' ? 'rgba(224, 90, 71, 0.16)' : 'rgba(46, 139, 103, 0.16)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  drawEffects(ctx, game) {
+    // 1. 扩散冲击波光圈
+    for (const ring of game.rings) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+      ctx.strokeStyle = ring.color;
+      ctx.globalAlpha = ring.alpha;
+      ctx.lineWidth = ring.lineWidth;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. 糖霜星尘与四角星粒子
+    for (const p of game.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.alpha);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      if (p.shape === 'star') {
+        const s = p.size;
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.quadraticCurveTo(s * 0.25, -s * 0.25, s, 0);
+        ctx.quadraticCurveTo(s * 0.25, s * 0.25, 0, s);
+        ctx.quadraticCurveTo(-s * 0.25, s * 0.25, -s, 0);
+        ctx.quadraticCurveTo(-s * 0.25, -s * 0.25, 0, -s);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. 猫爪拍拍大肉垫拍击动画
+    for (const paw of game.pawSlaps) {
+      ctx.save();
+      ctx.translate(paw.x, paw.y);
+      ctx.scale(paw.scale, paw.scale);
+      ctx.globalAlpha = paw.alpha;
+      // 外圈白毛猫爪
+      ctx.fillStyle = '#FFFDF7';
+      ctx.strokeStyle = '#3D2E24';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 粉红大掌垫
+      ctx.fillStyle = '#FF8FA3';
+      ctx.beginPath();
+      ctx.ellipse(0, 7, 13, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      [[-15, -7], [-5, -15], [5, -15], [15, -7]].forEach(([bx, by]) => {
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+
+    // 4. 抖音爽感浮动艺术字
+    for (const ft of game.floatingTexts) {
+      ctx.save();
+      ctx.translate(ft.x, ft.y);
+      ctx.scale(ft.scale, ft.scale);
+      ctx.globalAlpha = Math.max(0, ft.alpha);
+      ctx.font = `900 ${ft.fontSize}px "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = ft.fontSize >= 22 ? 5.5 : 4;
+      ctx.strokeStyle = '#1E2A24';
+      ctx.strokeText(ft.text, 0, 0);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, 0, 0);
+      ctx.restore();
+    }
+  }
+}
