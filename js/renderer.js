@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存 & 果冻形变特效渲染器
 
-import { TIERS, WORLD } from './config.js?v=2';
+import { TIERS, WORLD } from './config.js?v=3';
 
 export class Renderer {
   constructor(canvas) {

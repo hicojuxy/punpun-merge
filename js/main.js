@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=2';
-import { sound } from './audio.js?v=2';
-import { createBall, stepPhysics } from './physics.js?v=2';
-import { Renderer } from './renderer.js?v=2';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=3';
+import { sound } from './audio.js?v=3';
+import { createBall, stepPhysics } from './physics.js?v=3';
+import { Renderer } from './renderer.js?v=3';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -39,8 +39,7 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skillsGranted = 0;
-    this.skills = { shake: 0, pop: 0, upgrade: 0 };
+    this.skills = { shake: 1, pop: 1, upgrade: 1 };
     this.activeSkillMode = null; // null | 'pop' | 'upgrade'
     this.hoveredBallId = null;
 
@@ -116,8 +115,7 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skillsGranted = 0;
-    this.skills = { shake: 0, pop: 0, upgrade: 0 };
+    this.skills = { shake: 1, pop: 1, upgrade: 1 };
     this.activeSkillMode = null;
     this.hoveredBallId = null;
     this.gameOver = false;
@@ -139,7 +137,6 @@ class PunpunMergeGame {
       nextTier: this.nextTier,
       maxSessionTier: this.maxSessionTier,
       energy: this.energy,
-      skillsGranted: this.skillsGranted,
       skills: this.skills,
       celebratedThisRun: this.celebratedThisRun,
       balls: this.balls.map((b) => ({
@@ -165,18 +162,15 @@ class PunpunMergeGame {
       this.currentTier = Number(data.currentTier) || 0;
       this.nextTier = Number(data.nextTier) || 0;
       this.maxSessionTier = Number(data.maxSessionTier) || 0;
-      this.energy = Number(data.energy) || 0;
+      this.energy = Math.min(WORLD.ENERGY_MAX, Math.max(0, Number(data.energy) || 0));
       if (data.skills) {
-        // 兼容旧存档并严格钳制总道具数不超过 MAX_SKILLS_PER_GAME (3)
-        const sShake = Math.min(1, Math.max(0, Number(data.skills.shake) || 0));
-        const sPop = Math.min(1, Math.max(0, Number(data.skills.pop) || 0));
-        const sUp = Math.min(1, Math.max(0, Number(data.skills.upgrade) || 0));
-        const currentSum = sShake + sPop + sUp;
-        this.skills = { shake: sShake, pop: sPop, upgrade: sUp };
-        if (typeof data.skillsGranted === 'number') {
-          this.skillsGranted = Math.min(WORLD.MAX_SKILLS_PER_GAME, Math.max(currentSum, data.skillsGranted));
-        } else {
-          this.skillsGranted = Math.min(WORLD.MAX_SKILLS_PER_GAME, currentSum);
+        // 每种道具严格限制最多 MAX_SKILL_STACK (3) 个
+        this.skills = {
+          shake: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.shake) || 0)),
+          pop: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.pop) || 0)),
+          upgrade: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.upgrade) || 0)),
+        };
+        if (this.areAllSkillsMaxed()) {
           this.energy = 0;
         }
       }
@@ -319,33 +313,36 @@ class PunpunMergeGame {
     });
   }
 
-  getCurrentEnergyTarget() {
-    if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) return 1;
-    return WORLD.SKILL_THRESHOLDS[this.skillsGranted] || 340;
+  areAllSkillsMaxed() {
+    return ['shake', 'pop', 'upgrade'].every(
+      (k) => (this.skills[k] || 0) >= WORLD.MAX_SKILL_STACK
+    );
   }
 
   syncEnergyAndSkills() {
-    const maxedOut = this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME;
-    const target = this.getCurrentEnergyTarget();
-    const pct = maxedOut ? 100 : Math.min(100, Math.round((this.energy / target) * 100));
+    const allMaxed = this.areAllSkillsMaxed();
+    const pct = allMaxed ? 100 : Math.min(100, Math.round((this.energy / WORLD.ENERGY_MAX) * 100));
 
     document.querySelectorAll('.js-energy-fill').forEach((el) => {
       el.style.width = `${pct}%`;
     });
     document.querySelectorAll('.js-energy-text').forEach((el) => {
-      el.textContent = maxedOut ? 'MAX' : `${pct}%`;
+      el.textContent = allMaxed ? '已满' : `${pct}%`;
     });
     document.querySelectorAll('.js-quota-label').forEach((el) => {
-      el.textContent = maxedOut
-        ? `(本局上限 ${WORLD.MAX_SKILLS_PER_GAME}/${WORLD.MAX_SKILLS_PER_GAME})`
-        : `(本局道具 ${this.skillsGranted}/${WORLD.MAX_SKILLS_PER_GAME})`;
+      el.textContent = allMaxed
+        ? `(全部满仓 ${WORLD.MAX_SKILL_STACK}/${WORLD.MAX_SKILL_STACK})`
+        : `(每种上限 ${WORLD.MAX_SKILL_STACK} 个)`;
     });
 
     document.querySelectorAll('[data-skill]').forEach((btn) => {
       const id = btn.getAttribute('data-skill');
       const count = this.skills[id] || 0;
       const badge = btn.querySelector('.skill-count');
-      if (badge) badge.textContent = String(count);
+      if (badge) {
+        badge.textContent = `${count}/${WORLD.MAX_SKILL_STACK}`;
+        badge.classList.toggle('is-max', count >= WORLD.MAX_SKILL_STACK);
+      }
       btn.classList.toggle('is-empty', count <= 0);
       btn.classList.toggle('is-active', this.activeSkillMode === id);
     });
@@ -577,11 +574,7 @@ class PunpunMergeGame {
     if (this.gameOver) return;
     const count = this.skills[skillId] || 0;
     if (count <= 0) {
-      const msg =
-        this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME
-          ? '本局 3 个道具额度已全部领完啦！'
-          : '继续合成积攒猫薄荷解锁道具（每局最多 3 个）';
-      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, msg, '#FFF4CE', 14);
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '攒满猫薄荷能量即可补充道具喵~', '#FFF4CE', 14);
       sound.playClick();
       return;
     }
@@ -756,33 +749,37 @@ class PunpunMergeGame {
   }
 
   addEnergy(amount) {
-    if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) {
+    if (this.areAllSkillsMaxed()) {
       this.energy = 0;
       return;
     }
     this.energy += amount;
-    const unlockOrder = ['shake', 'pop', 'upgrade'];
 
-    while (this.skillsGranted < WORLD.MAX_SKILLS_PER_GAME) {
-      const threshold = this.getCurrentEnergyTarget();
-      if (this.energy < threshold) break;
+    while (this.energy >= WORLD.ENERGY_MAX) {
+      // 仅从当前数量尚未达到 3 个上限的道具中挑选数量最少的一个补充
+      const candidates = Object.entries(this.skills)
+        .filter(([, count]) => count < WORLD.MAX_SKILL_STACK)
+        .sort((a, b) => a[1] - b[1]);
 
-      this.energy -= threshold;
-      const giftedKey = unlockOrder[this.skillsGranted] || 'shake';
-      this.skills[giftedKey] = (this.skills[giftedKey] || 0) + 1;
-      this.skillsGranted++;
+      if (candidates.length === 0) {
+        this.energy = 0;
+        break;
+      }
 
+      this.energy -= WORLD.ENERGY_MAX;
+      const giftedKey = candidates[0][0];
+      this.skills[giftedKey] = Math.min(WORLD.MAX_SKILL_STACK, this.skills[giftedKey] + 1);
       const sk = SKILLS[giftedKey];
       sound.playPowerupGift();
       this.spawnFloatingText(
         WORLD.WIDTH / 2,
         WORLD.DANGER_Y + 42,
-        `🌿 解锁道具 (${this.skillsGranted}/${WORLD.MAX_SKILLS_PER_GAME})：${sk.icon}${sk.name} +1`,
+        `🌿 充能满格！${sk.icon}${sk.name} +1 (${this.skills[giftedKey]}/${WORLD.MAX_SKILL_STACK})`,
         '#A8F0C6',
         16
       );
 
-      if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) {
+      if (this.areAllSkillsMaxed()) {
         this.energy = 0;
         break;
       }

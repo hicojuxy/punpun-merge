@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 8 子步高精度果冻物理与碰撞合成求解器
 
-import { TIERS, WORLD } from './config.js?v=2';
+import { TIERS, WORLD } from './config.js?v=3';
 
 let nextBallId = 1;
 

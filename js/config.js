@@ -16,8 +16,8 @@ export const WORLD = {
   DROP_COOLDOWN: 0.36,    // 投放冷却 (秒)
   DANGER_LIMIT: 3.0,      // 超出警戒线持续 3 秒触发结算
   COMBO_WINDOW: 2.3,      // 连击判定窗口 (秒)
-  MAX_SKILLS_PER_GAME: 3, // 每局最多发放 3 个道具（绝不泛滥）
-  SKILL_THRESHOLDS: [120, 220, 340], // 依次解锁第 1、2、3 个道具所需的猫薄荷能量
+  ENERGY_MAX: 180,        // 猫薄荷充能门槛（适度收紧，避免发放过快）
+  MAX_SKILL_STACK: 3,     // 每种道具同时持有上限最多 3 个
 };
 
 // 11 阶「胖胖猫宇宙」进化链（半径经过严格几何面积递进调优，兼顾前期爽快与后期挑战）
