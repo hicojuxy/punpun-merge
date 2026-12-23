@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js';
-import { sound } from './audio.js';
-import { createBall, stepPhysics } from './physics.js';
-import { Renderer } from './renderer.js';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=2';
+import { sound } from './audio.js?v=2';
+import { createBall, stepPhysics } from './physics.js?v=2';
+import { Renderer } from './renderer.js?v=2';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -39,7 +39,8 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skills = { shake: 1, pop: 1, upgrade: 1 };
+    this.skillsGranted = 0;
+    this.skills = { shake: 0, pop: 0, upgrade: 0 };
     this.activeSkillMode = null; // null | 'pop' | 'upgrade'
     this.hoveredBallId = null;
 
@@ -115,7 +116,8 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skills = { shake: 1, pop: 1, upgrade: 1 };
+    this.skillsGranted = 0;
+    this.skills = { shake: 0, pop: 0, upgrade: 0 };
     this.activeSkillMode = null;
     this.hoveredBallId = null;
     this.gameOver = false;
@@ -137,6 +139,7 @@ class PunpunMergeGame {
       nextTier: this.nextTier,
       maxSessionTier: this.maxSessionTier,
       energy: this.energy,
+      skillsGranted: this.skillsGranted,
       skills: this.skills,
       celebratedThisRun: this.celebratedThisRun,
       balls: this.balls.map((b) => ({
@@ -164,11 +167,18 @@ class PunpunMergeGame {
       this.maxSessionTier = Number(data.maxSessionTier) || 0;
       this.energy = Number(data.energy) || 0;
       if (data.skills) {
-        this.skills = {
-          shake: Number(data.skills.shake) || 0,
-          pop: Number(data.skills.pop) || 0,
-          upgrade: Number(data.skills.upgrade) || 0,
-        };
+        // 兼容旧存档并严格钳制总道具数不超过 MAX_SKILLS_PER_GAME (3)
+        const sShake = Math.min(1, Math.max(0, Number(data.skills.shake) || 0));
+        const sPop = Math.min(1, Math.max(0, Number(data.skills.pop) || 0));
+        const sUp = Math.min(1, Math.max(0, Number(data.skills.upgrade) || 0));
+        const currentSum = sShake + sPop + sUp;
+        this.skills = { shake: sShake, pop: sPop, upgrade: sUp };
+        if (typeof data.skillsGranted === 'number') {
+          this.skillsGranted = Math.min(WORLD.MAX_SKILLS_PER_GAME, Math.max(currentSum, data.skillsGranted));
+        } else {
+          this.skillsGranted = Math.min(WORLD.MAX_SKILLS_PER_GAME, currentSum);
+          this.energy = 0;
+        }
       }
       this.celebratedThisRun = Boolean(data.celebratedThisRun);
       this.balls = data.balls.map((item) =>
@@ -309,13 +319,26 @@ class PunpunMergeGame {
     });
   }
 
+  getCurrentEnergyTarget() {
+    if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) return 1;
+    return WORLD.SKILL_THRESHOLDS[this.skillsGranted] || 340;
+  }
+
   syncEnergyAndSkills() {
-    const pct = Math.min(100, Math.round((this.energy / WORLD.ENERGY_MAX) * 100));
+    const maxedOut = this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME;
+    const target = this.getCurrentEnergyTarget();
+    const pct = maxedOut ? 100 : Math.min(100, Math.round((this.energy / target) * 100));
+
     document.querySelectorAll('.js-energy-fill').forEach((el) => {
       el.style.width = `${pct}%`;
     });
     document.querySelectorAll('.js-energy-text').forEach((el) => {
-      el.textContent = `${pct}%`;
+      el.textContent = maxedOut ? 'MAX' : `${pct}%`;
+    });
+    document.querySelectorAll('.js-quota-label').forEach((el) => {
+      el.textContent = maxedOut
+        ? `(本局上限 ${WORLD.MAX_SKILLS_PER_GAME}/${WORLD.MAX_SKILLS_PER_GAME})`
+        : `(本局道具 ${this.skillsGranted}/${WORLD.MAX_SKILLS_PER_GAME})`;
     });
 
     document.querySelectorAll('[data-skill]').forEach((btn) => {
@@ -436,7 +459,6 @@ class PunpunMergeGame {
   bindControls() {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.gameOver) return;
-      e.preventDefault();
       sound.init();
       const pt = this.canvasCoords(e.clientX, e.clientY);
 
@@ -555,7 +577,11 @@ class PunpunMergeGame {
     if (this.gameOver) return;
     const count = this.skills[skillId] || 0;
     if (count <= 0) {
-      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '攒满猫薄荷能量送道具喵~', '#FFF4CE', 15);
+      const msg =
+        this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME
+          ? '本局 3 个道具额度已全部领完啦！'
+          : '继续合成积攒猫薄荷解锁道具（每局最多 3 个）';
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, msg, '#FFF4CE', 14);
       sound.playClick();
       return;
     }
@@ -730,15 +756,36 @@ class PunpunMergeGame {
   }
 
   addEnergy(amount) {
+    if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) {
+      this.energy = 0;
+      return;
+    }
     this.energy += amount;
-    while (this.energy >= WORLD.ENERGY_MAX) {
-      this.energy -= WORLD.ENERGY_MAX;
-      // 优先补充数量最少的道具，保证三种道具都能爽快体验
-      const entries = Object.entries(this.skills).sort((a, b) => a[1] - b[1]);
-      const giftedKey = entries[0][0];
-      this.skills[giftedKey]++;
+    const unlockOrder = ['shake', 'pop', 'upgrade'];
+
+    while (this.skillsGranted < WORLD.MAX_SKILLS_PER_GAME) {
+      const threshold = this.getCurrentEnergyTarget();
+      if (this.energy < threshold) break;
+
+      this.energy -= threshold;
+      const giftedKey = unlockOrder[this.skillsGranted] || 'shake';
+      this.skills[giftedKey] = (this.skills[giftedKey] || 0) + 1;
+      this.skillsGranted++;
+
       const sk = SKILLS[giftedKey];
-      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 42, `🌿 能量满格！获得 ${sk.icon}${sk.name} +1`, '#A8F0C6', 17);
+      sound.playPowerupGift();
+      this.spawnFloatingText(
+        WORLD.WIDTH / 2,
+        WORLD.DANGER_Y + 42,
+        `🌿 解锁道具 (${this.skillsGranted}/${WORLD.MAX_SKILLS_PER_GAME})：${sk.icon}${sk.name} +1`,
+        '#A8F0C6',
+        16
+      );
+
+      if (this.skillsGranted >= WORLD.MAX_SKILLS_PER_GAME) {
+        this.energy = 0;
+        break;
+      }
     }
   }
 
@@ -1099,5 +1146,6 @@ class PunpunMergeGame {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  window.punpunSound = sound;
   window.punpunGame = new PunpunMergeGame();
 });
