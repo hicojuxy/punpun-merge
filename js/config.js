@@ -9,11 +9,11 @@ export const WORLD = {
   DANGER_Y: 122,
   GRAVITY: 2320,          // px/s^2：干脆利落的下落与斜面滚落加速度
   SUB_STEPS: 8,           // 8 子步高精度求解，堆叠扎实不穿模
-  RESTITUTION: 0.28,      // 清脆微弹跳系数
-  FRICTION: 0.012,        // 超光滑果冻釉面摩擦系数，球碰球瞬间丝滑溜下绝不粘连
+  RESTITUTION: 0.12,      // 温润扎实果冻微弹，落坑不乱跳
+  FRICTION: 0.32,         // 扎实果冻纯滚动摩擦，咬合顺畅不打滑
   MERGE_PAD: 2.6,         // 同级外缘轻触即合亲和裕度 (px)
-  AIR_DAMPING: 0.9997,
-  UPRIGHT_TORQUE: 0.6,    // 仅静止后微弱回正，绝不阻碍滚动
+  AIR_DAMPING: 0.999,
+  UPRIGHT_TORQUE: 0.4,    // 仅完全静止前极微弱回正
   DROP_COOLDOWN: 0.24,    // 更爽快的连续投放响应 (秒)
   DANGER_LIMIT: 3.0,      // 超出警戒线持续 3 秒触发结算
   COMBO_WINDOW: 2.3,      // 连击判定窗口 (秒)

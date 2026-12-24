@@ -1,7 +1,7 @@
-// 胖胖果冻罐 — 8 子步丝滑纯滚动库仑物理与饱满碰撞合成求解器
-// 消除切向过阻尼“粘球感”，精确耦合圆盘角速度纯滚动与防顶死点滑落助推
+// 胖胖果冻罐 — 8 子步高精度果冻物理、纯滚动库仑摩擦与多点支撑稳态休眠求解器
+// 兼顾：单球斜坡顺滑滚落不粘滞 + 双球凹槽/墙角啮合迅速刹停零晃动 + 三球及以上同级同时接触全消
 
-import { TIERS, WORLD } from './config.js?v=6';
+import { TIERS, WORLD } from './config.js?v=7';
 
 let nextBallId = 1;
 
@@ -19,6 +19,9 @@ export function createBall(tierIndex, x, y, opts = {}) {
     angVel: opts.angVel || 0,
     radius: r,
     mass: r * r * 0.01,
+    contacts: 0,
+    lastVxSign: 0,
+    oscHeat: 0,
     // Q 弹果冻弹簧状态
     squash: opts.squash || 0,
     squashVel: opts.squashVel || 0,
@@ -39,7 +42,7 @@ export function createBall(tierIndex, x, y, opts = {}) {
 
 export function triggerSquash(ball, normalAngle, impactSpeed) {
   const strength = Math.min(0.22, impactSpeed * 0.00042);
-  if (strength < 0.025) return;
+  if (strength < 0.028) return;
   if (strength > Math.abs(ball.squash)) {
     ball.squash = strength;
     ball.squashVel = 0;
@@ -65,7 +68,7 @@ export function stepPhysics(game, dt) {
   const mergePad = WORLD.MERGE_PAD ?? 2.6;
   const simultaneousPad = 5.2;
 
-  // 收集本帧内所有同时接触的同级球无向图边，本帧结束按连通分量一次性整组消除合成（支持 3 球及以上同消！）
+  // 收集本帧内所有同时接触的同级球无向图边，本帧结束按连通分量一次性整组消除合成
   const sameTierAdj = new Map();
   const linkSameTier = (u, v) => {
     if (!sameTierAdj.has(u)) sameTierAdj.set(u, new Set());
@@ -75,11 +78,19 @@ export function stepPhysics(game, dt) {
   };
   let maxImpact = 0;
 
-  const airDrag = Math.pow(WORLD.AIR_DAMPING, 1);
-  const floorRollDecay = 1 - 0.36 * subDt; // 地板滚动每秒仅轻衰减 36%，顺畅滚向同级球
+  const airDrag = WORLD.AIR_DAMPING;
+  const floorFrictionDecay = 1 - 1.45 * subDt; // 地面适度滚动摩擦，滚出一段合理距离后平稳停住
 
   for (let step = 0; step < WORLD.SUB_STEPS; step++) {
-    // 1. 积分移动与墙体/地板清脆反弹
+    // 重置本子步支撑计数与唯一的下球法向记录
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      b.contacts = 0;
+      b._singleSupportNx = 0;
+      b._singleSupportNy = 0;
+    }
+
+    // 1. 积分移动与墙体/地板约束
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
       if (b.merging) continue;
@@ -88,24 +99,20 @@ export function stepPhysics(game, dt) {
 
       b.vx *= airDrag;
       b.vy *= airDrag;
-      b.angVel *= 1 - 0.25 * subDt;
+      b.angVel *= 1 - 0.85 * subDt;
 
       b.x += b.vx * subDt;
       b.y += b.vy * subDt;
       b.angle += b.angVel * subDt;
 
-      // 仅当球几乎完全停稳时才做极轻柔回正，滚动途中绝不扯后腿
-      const speedSq = b.vx * b.vx + b.vy * b.vy;
-      if (speedSq < 120 && Math.abs(b.angVel) < 0.7) {
-        b.angVel -= Math.sin(b.angle) * WORLD.UPRIGHT_TORQUE * subDt;
-      }
-
-      // 左墙（极低壁面切向阻力，球贴墙下落不挂壁）
+      // 左墙
       if (b.x - b.radius < leftWall) {
         const impact = Math.abs(b.vx);
         b.x = leftWall + b.radius;
+        b.contacts++;
         if (b.vx < 0) {
-          b.vx = -b.vx * WORLD.RESTITUTION;
+          b.vx = impact > 65 ? -b.vx * WORLD.RESTITUTION : 0;
+          b.angVel *= 1 - 2.2 * subDt;
           triggerSquash(b, 0, impact);
           if (impact > maxImpact) maxImpact = impact;
         }
@@ -114,27 +121,29 @@ export function stepPhysics(game, dt) {
       if (b.x + b.radius > rightWall) {
         const impact = Math.abs(b.vx);
         b.x = rightWall - b.radius;
+        b.contacts++;
         if (b.vx > 0) {
-          b.vx = -b.vx * WORLD.RESTITUTION;
+          b.vx = impact > 65 ? -b.vx * WORLD.RESTITUTION : 0;
+          b.angVel *= 1 - 2.2 * subDt;
           triggerSquash(b, 0, impact);
           if (impact > maxImpact) maxImpact = impact;
         }
       }
-      // 地板（纯滚动角速度同步 + 极低滚动摩擦，落地后顺滑滚开）
+      // 地板
       if (b.y + b.radius > floorY) {
         const impact = Math.abs(b.vy);
         b.y = floorY - b.radius;
+        b.contacts++;
         if (b.vy > 0) {
-          const rest = impact > 55 ? WORLD.RESTITUTION : 0;
-          b.vy = -b.vy * rest;
-          b.vx *= floorRollDecay;
-          if (Math.abs(b.vx) < 3.5 && impact < 25) {
+          b.vy = impact > 70 ? -b.vy * WORLD.RESTITUTION : 0;
+          b.vx *= floorFrictionDecay;
+          if (Math.abs(b.vx) < 6 && impact < 35) {
             b.vx = 0;
-            b.angVel *= 0.85;
+            b.angVel = 0;
           } else {
-            // 接触罐底自然转为纯滚动角速度 w = vx / r
+            // 贴地纯滚动啮合 w = vx / r
             const targetW = b.vx / b.radius;
-            b.angVel += (targetW - b.angVel) * Math.min(1, 14 * subDt);
+            b.angVel += (targetW - b.angVel) * Math.min(1, 24 * subDt);
           }
           triggerSquash(b, Math.PI / 2, impact);
           if (impact > maxImpact) maxImpact = impact;
@@ -147,7 +156,7 @@ export function stepPhysics(game, dt) {
       }
     }
 
-    // 2. 球体间无粘滞纯滚动碰撞求解与同级亲和合成检测
+    // 2. 球体间纯滚动库仑摩擦碰撞求解（无任何人为外推永动力，单球斜坡自然顺畅滚下，双球凹槽瞬间啮合稳停）
     for (let i = 0; i < balls.length; i++) {
       const a = balls[i];
       if (a.merging) continue;
@@ -161,7 +170,6 @@ export function stepPhysics(game, dt) {
         const minDist = a.radius + b.radius;
         const distSq = dx * dx + dy * dy;
 
-        // 同级球接触：记录接触图边且不在第 1 个子步提前冻结或弹开，确保同一帧内一球落入两球夹缝时能同时碰掉两侧同级球！
         if (a.tierIndex === b.tierIndex) {
           const mergeDist = minDist + mergePad;
           if (distSq <= mergeDist * mergeDist) {
@@ -184,40 +192,37 @@ export function stepPhysics(game, dt) {
         const ny = dy / dist;
         const overlap = minDist - dist;
 
+        a.contacts++;
+        b.contacts++;
+        if (ny > 0.25) {
+          // b 在下方支撑 a
+          a._singleSupportNx = -nx;
+          a._singleSupportNy = ny;
+        } else if (ny < -0.25) {
+          // a 在下方支撑 b
+          b._singleSupportNx = nx;
+          b._singleSupportNy = -ny;
+        }
+
         const invMassA = 1 / a.mass;
         const invMassB = 1 / b.mass;
         const invMassSum = invMassA + invMassB;
 
-        // 高刚度位置分离 (0.96)，保证碰撞体积饱满扎实不穿插
-        const sep = overlap * 0.96;
+        const sep = overlap * 0.94;
         a.x -= nx * sep * (invMassA / invMassSum);
         a.y -= ny * sep * (invMassA / invMassSum);
         b.x += nx * sep * (invMassB / invMassSum);
         b.y += ny * sep * (invMassB / invMassSum);
 
-        // 防粘球冰面级顺滑滚落助推：只要上球落在下球上半球面 (|ny| > 0.36)，顺切线方向干脆利落滑入低处空隙
-        const absNy = Math.abs(ny);
-        if (absNy > 0.36) {
-          const upper = ny > 0 ? a : b;
-          const lower = ny > 0 ? b : a;
-          if (Math.abs(upper.vx - lower.vx) < 175) {
-            let dir = Math.sign(upper.x - lower.x);
-            if (dir === 0) dir = upper.id % 2 === 0 ? 1 : -1;
-            if (upper.x - upper.radius < leftWall + 14) dir = 1;
-            else if (upper.x + upper.radius > rightWall - 14) dir = -1;
-            const slideBoost = absNy > 0.78 ? 1580 : 880;
-            upper.vx += dir * slideBoost * subDt;
-          }
-        }
-
-        // 法向相对速度冲量
+        // 法向与切向冲量
         const rvx = b.vx - a.vx;
         const rvy = b.vy - a.vy;
         const velAlongNormal = rvx * nx + rvy * ny;
 
         if (velAlongNormal < 0) {
           const impact = -velAlongNormal;
-          const restitution = impact > 45 ? WORLD.RESTITUTION : 0.08;
+          // 低速静压接触 (impact <= 65) 完全非弹性 (restitution = 0)，彻底杜绝微颤抖动
+          const restitution = impact > 65 ? WORLD.RESTITUTION : 0;
           const jImpulse = (-(1 + restitution) * velAlongNormal) / invMassSum;
 
           a.vx -= jImpulse * nx * invMassA;
@@ -225,13 +230,13 @@ export function stepPhysics(game, dt) {
           b.vx += jImpulse * nx * invMassB;
           b.vy += jImpulse * ny * invMassB;
 
-          // 真·圆盘纯滚动库仑切向摩擦：计算接触表面真实滑移速度（含双方角速度线速度分量）
-          // 当球已处于顺滑纯滚动时 slipVel = 0，切向阻力为 0，球在重力下飞快顺斜面滚落！
+          // 真·实心圆盘库仑切向摩擦（黄金摩擦系数 0.20）
+          // 单球斜坡上迅速进入纯滚动 (slipVel = 0)，重力驱动顺滑滚落；
+          // 双球凹槽内左右接触点旋转方向互斥，库仑摩擦迅速耗散摆动动能稳稳刹停！
           const tx = -ny;
           const ty = nx;
           const slipVel = rvx * tx + rvy * ty - a.angVel * a.radius - b.angVel * b.radius;
 
-          // 实心圆盘 I = 0.5 * m * r^2 -> 切向有效质量倒数 = 3 * invMassSum
           const rawJt = -slipVel / (3 * invMassSum);
           const maxJt = jImpulse * WORLD.FRICTION;
           const jt = Math.max(-maxJt, Math.min(maxJt, rawJt));
@@ -241,7 +246,6 @@ export function stepPhysics(game, dt) {
           b.vx += jt * tx * invMassB;
           b.vy += jt * ty * invMassB;
 
-          // 2D (X右, Y下) 顺时针正角速度叉积：tau_A = (r_a * n) x (-jt * t) = -jt * r_a；tau_B = (-r_b * n) x (jt * t) = -jt * r_b
           a.angVel -= (2 * jt) / (a.mass * a.radius);
           b.angVel -= (2 * jt) / (b.mass * b.radius);
 
@@ -254,7 +258,69 @@ export function stepPhysics(game, dt) {
       }
     }
 
-    // 3. 第二遍纯位置松弛修正（彻底消除多球挤压时的碰撞圈缩水感）
+    // 2.5 精准止晃系统：单向顺坡下落零阻碍，一旦接触爬坡 (vy < 0) 或水平左右折返立刻吸能锁稳！
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      if (b.merging) continue;
+
+      if (b.contacts === 0) {
+        b.oscHeat = Math.max(0, b.oscHeat - 3.0 * subDt);
+        continue;
+      }
+
+      const spd = Math.hypot(b.vx, b.vy);
+
+      // 检测接触状态下的水平左右折返（来回晃动的直接特征！）
+      if (Math.abs(b.vx) > 3.5) {
+        const sgn = Math.sign(b.vx);
+        if (b.lastVxSign !== 0 && sgn !== b.lastVxSign) {
+          b.oscHeat = Math.min(6, b.oscHeat + 1.4);
+        }
+        b.lastVxSign = sgn;
+      }
+      b.oscHeat = Math.max(0, b.oscHeat - 1.6 * subDt);
+
+      // 1) 刚落下且孤零零正中单球极窄头顶死点 (contacts === 1, ny > 0.985) 时，轻推破缺防卡顶
+      if (b.contacts === 1 && b.oscHeat < 0.5 && b._singleSupportNy > 0.985 && spd < 36) {
+        let dir = Math.sign(b._singleSupportNx);
+        if (dir === 0) dir = b.id % 2 === 0 ? 1 : -1;
+        if (b.x - b.radius < leftWall + 18) dir = 1;
+        else if (b.x + b.radius > rightWall - 18) dir = -1;
+        b.vx += dir * 320 * subDt;
+        continue;
+      }
+
+      // 2) 接触下球却在反向往上爬坡 (b.vy < -2)：立刻吸收爬坡动能，杜绝 U 型碗荡秋千
+      if (b.vy < -2) {
+        const upDecay = Math.max(0, 1 - 15.0 * subDt);
+        b.vx *= upDecay;
+        b.vy *= upDecay;
+        b.angVel *= Math.max(0, 1 - 16.0 * subDt);
+      }
+
+      // 3) 多点支撑凹槽 (contacts >= 2) 或已出现左右折返晃动 (oscHeat >= 0.8)：快速平稳刹停
+      if (b.contacts >= 2 || b.oscHeat >= 0.8) {
+        const strength = (b.contacts >= 2 ? 12.0 : 0) + b.oscHeat * 9.5;
+        if (spd < 130) {
+          const decay = Math.max(0, 1 - strength * subDt);
+          b.vx *= decay;
+          if (b.vy < 20) b.vy *= decay;
+          b.angVel *= Math.max(0, 1 - (strength + 6.0) * subDt);
+          if (spd < 6.0 && Math.abs(b.angVel) < 0.35) {
+            b.vx = 0;
+            b.vy = 0;
+            b.angVel = 0;
+          }
+        }
+      } else {
+        // 单向顺坡往下滚落：仅保留温润自然的果冻表面轻滚动摩擦 (1.2/s)，顺畅且有真实质感
+        b.vx *= 1 - 1.2 * subDt;
+        const targetW = b.vx / b.radius;
+        b.angVel += (targetW - b.angVel) * Math.min(1, 18 * subDt);
+      }
+    }
+
+    // 3. 第二遍纯位置松弛修正（保证碰撞体积饱满贴合）
     for (let i = 0; i < balls.length; i++) {
       const a = balls[i];
       if (a.merging) continue;
@@ -267,7 +333,7 @@ export function stepPhysics(game, dt) {
         const dSq = dx * dx + dy * dy;
         if (dSq > 0.0001 && dSq < minDist * minDist) {
           const d = Math.sqrt(dSq);
-          const corr = ((minDist - d) / d) * 0.92;
+          const corr = ((minDist - d) / d) * 0.88;
           const imA = 1 / a.mass;
           const imB = 1 / b.mass;
           const wA = imA / (imA + imB);
@@ -285,7 +351,6 @@ export function stepPhysics(game, dt) {
   // 3.5 汇总本帧同级接触连通分量（支持 2 球常规合成，以及 3 球及以上同时接触整组消除合成！）
   const mergeGroups = [];
   if (sameTierAdj.size > 0) {
-    // 同帧贴合容差补齐：若球 A 本帧已触发同级接触，紧贴在它外缘 (<= simultaneousPad) 的另一颗同级球也视为同时接触
     const touchedBalls = [...sameTierAdj.keys()];
     for (let i = 0; i < touchedBalls.length; i++) {
       const u = touchedBalls[i];
@@ -337,7 +402,7 @@ export function stepPhysics(game, dt) {
 
     if (Math.abs(b.squash) > 0.0005 || Math.abs(b.squashVel) > 0.0005) {
       const stiffness = 340;
-      const damping = 17;
+      const damping = 18;
       b.squashVel += (-stiffness * b.squash - damping * b.squashVel) * dt;
       b.squash += b.squashVel * dt;
     } else {

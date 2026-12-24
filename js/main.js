@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=6';
-import { sound } from './audio.js?v=6';
-import { createBall, stepPhysics } from './physics.js?v=6';
-import { Renderer, roundRectPath } from './renderer.js?v=6';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=7';
+import { sound } from './audio.js?v=7';
+import { createBall, stepPhysics } from './physics.js?v=7';
+import { Renderer, roundRectPath } from './renderer.js?v=7';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',

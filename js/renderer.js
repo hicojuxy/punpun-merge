@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存、次表面透光果冻材质 & 立体水晶玻璃工坊渲染器
 
-import { TIERS, WORLD } from './config.js?v=6';
+import { TIERS, WORLD } from './config.js?v=7';
 
 // 兼容 iOS < 15.4 与各类移动端内置 WebView 的安全圆角矩形路径
 export function roundRectPath(g, x, y, w, h, rad = 8) {
