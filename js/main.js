@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=4';
-import { sound } from './audio.js?v=4';
-import { createBall, stepPhysics } from './physics.js?v=4';
-import { Renderer, roundRectPath } from './renderer.js?v=4';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=6';
+import { sound } from './audio.js?v=6';
+import { createBall, stepPhysics } from './physics.js?v=6';
+import { Renderer, roundRectPath } from './renderer.js?v=6';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -59,11 +59,12 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skills = { shake: 1, pop: 1, upgrade: 1 };
+    this.skillsUsedCount = 0;
+    this.upgradeUsedCount = 0;
+    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT };
     this.activeSkillMode = null; // null | 'pop' | 'upgrade'
     this.hoveredBallId = null;
 
-    this.shakeTimer = 0;
     this.screenKick = 0;
     this.shakeOffset = { x: 0, y: 0 };
 
@@ -135,7 +136,9 @@ class PunpunMergeGame {
     this.combo = 0;
     this.comboTimer = 0;
     this.energy = 0;
-    this.skills = { shake: 1, pop: 1, upgrade: 1 };
+    this.skillsUsedCount = 0;
+    this.upgradeUsedCount = 0;
+    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT };
     this.activeSkillMode = null;
     this.hoveredBallId = null;
     this.gameOver = false;
@@ -144,6 +147,12 @@ class PunpunMergeGame {
     safeRemove(STORAGE_KEYS.SESSION);
     this.hideAllModals();
     this.syncAllUI();
+  }
+
+  // 当前获取下一个新道具所需的猫薄荷能量门槛：每次使用道具后严格翻倍 (150 -> 300 -> 600 -> 1200...)
+  getCurrentEnergyMax() {
+    const mult = Math.pow(2, Math.min(20, this.skillsUsedCount || 0));
+    return WORLD.ENERGY_BASE * mult;
   }
 
   saveSession() {
@@ -157,6 +166,8 @@ class PunpunMergeGame {
       nextTier: this.nextTier,
       maxSessionTier: this.maxSessionTier,
       energy: this.energy,
+      skillsUsedCount: this.skillsUsedCount,
+      upgradeUsedCount: this.upgradeUsedCount,
       skills: this.skills,
       celebratedThisRun: this.celebratedThisRun,
       balls: this.balls.map((b) => ({
@@ -180,22 +191,36 @@ class PunpunMergeGame {
       this.currentTier = Number(data.currentTier) || 0;
       this.nextTier = Number(data.nextTier) || 0;
       this.maxSessionTier = Number(data.maxSessionTier) || 0;
-      this.energy = Math.min(WORLD.ENERGY_MAX, Math.max(0, Number(data.energy) || 0));
-      if (data.skills) {
-        // 每种道具严格限制最多 MAX_SKILL_STACK (3) 个
-        this.skills = {
-          shake: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.shake) || 0)),
-          pop: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.pop) || 0)),
-          upgrade: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.upgrade) || 0)),
-        };
-        if (this.areAllSkillsMaxed()) {
-          this.energy = 0;
-        }
-      }
-      this.celebratedThisRun = Boolean(data.celebratedThisRun);
-      this.balls = data.balls.map((item) =>
-        createBall(item.t, item.x, item.y, { angle: item.a || 0, age: 2.0 })
+      this.skillsUsedCount = Math.max(0, Math.floor(Number(data.skillsUsedCount) || 0));
+      this.upgradeUsedCount = Math.max(
+        0,
+        Math.min(WORLD.UPGRADE_TOTAL_LIMIT, Math.floor(Number(data.upgradeUsedCount) || 0))
       );
+
+      const maxUpgradeLeft = WORLD.UPGRADE_TOTAL_LIMIT - this.upgradeUsedCount;
+      if (data.skills) {
+        const rawUpgrade =
+          data.upgradeUsedCount !== undefined
+            ? Number(data.skills.upgrade) || 0
+            : Math.min(maxUpgradeLeft, Number(data.skills.upgrade) ?? maxUpgradeLeft);
+        this.skills = {
+          pop: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.pop) || 0)),
+          upgrade: Math.min(maxUpgradeLeft, Math.max(0, rawUpgrade)),
+        };
+      } else {
+        this.skills = { pop: 1, upgrade: maxUpgradeLeft };
+      }
+
+      const curMax = this.getCurrentEnergyMax();
+      this.energy = this.isRefreshableMaxed() ? 0 : Math.min(curMax - 1, Math.max(0, Number(data.energy) || 0));
+      this.celebratedThisRun = Boolean(data.celebratedThisRun);
+      this.balls = data.balls.map((item) => {
+        const ti = Math.max(0, Math.min(TIERS.length - 1, Number(item.t) || 0));
+        const rad = TIERS[ti].radius;
+        const cx = Math.max(WORLD.WALL_PAD + rad, Math.min(WORLD.WIDTH - WORLD.WALL_PAD - rad, Number(item.x) || WORLD.WIDTH / 2));
+        const cy = Math.min(WORLD.HEIGHT - WORLD.FLOOR_PAD - rad, Number(item.y) || WORLD.HEIGHT / 2);
+        return createBall(ti, cx, cy, { angle: item.a || 0, age: 2.0 });
+      });
       this.aimX = this.clampAimX(WORLD.WIDTH / 2);
       return true;
     } catch (_) {
@@ -346,26 +371,27 @@ class PunpunMergeGame {
     });
   }
 
-  areAllSkillsMaxed() {
-    return ['shake', 'pop', 'upgrade'].every(
-      (k) => (this.skills[k] || 0) >= WORLD.MAX_SKILL_STACK
-    );
+  // 仅「猫爪拍拍」可通过猫薄荷充能刷新（进化棒整局限定 3 次，用完不刷新）
+  isRefreshableMaxed() {
+    return (this.skills.pop || 0) >= WORLD.MAX_SKILL_STACK;
   }
 
   syncEnergyAndSkills() {
-    const allMaxed = this.areAllSkillsMaxed();
-    const pct = allMaxed ? 100 : Math.min(100, Math.round((this.energy / WORLD.ENERGY_MAX) * 100));
+    const popMaxed = this.isRefreshableMaxed();
+    const curMax = this.getCurrentEnergyMax();
+    const pct = popMaxed ? 100 : Math.min(100, Math.round((this.energy / curMax) * 100));
+    const multTag = this.skillsUsedCount > 0 ? ` · ${Math.pow(2, this.skillsUsedCount)}x门槛` : '';
 
     document.querySelectorAll('.js-energy-fill').forEach((el) => {
       el.style.width = `${pct}%`;
     });
     document.querySelectorAll('.js-energy-text').forEach((el) => {
-      el.textContent = allMaxed ? '已满' : `${pct}%`;
+      el.textContent = popMaxed ? '满仓' : `${Math.floor(this.energy)}/${curMax}`;
     });
     document.querySelectorAll('.js-quota-label').forEach((el) => {
-      el.textContent = allMaxed
-        ? `(全部满仓 ${WORLD.MAX_SKILL_STACK}/${WORLD.MAX_SKILL_STACK})`
-        : `(每种上限 ${WORLD.MAX_SKILL_STACK} 个)`;
+      el.textContent = popMaxed
+        ? `(猫爪满仓 ${WORLD.MAX_SKILL_STACK}/${WORLD.MAX_SKILL_STACK})`
+        : `(补猫爪${multTag})`;
     });
 
     document.querySelectorAll('[data-skill]').forEach((btn) => {
@@ -373,8 +399,13 @@ class PunpunMergeGame {
       const count = this.skills[id] || 0;
       const badge = btn.querySelector('.skill-count');
       if (badge) {
-        badge.textContent = `${count}/${WORLD.MAX_SKILL_STACK}`;
-        badge.classList.toggle('is-max', count >= WORLD.MAX_SKILL_STACK);
+        if (id === 'upgrade') {
+          badge.textContent = count > 0 ? `${count}/${WORLD.UPGRADE_TOTAL_LIMIT}` : '已用完';
+          badge.classList.toggle('is-max', false);
+        } else {
+          badge.textContent = `${count}/${WORLD.MAX_SKILL_STACK}`;
+          badge.classList.toggle('is-max', count >= WORLD.MAX_SKILL_STACK);
+        }
       }
       btn.classList.toggle('is-empty', count <= 0);
       btn.classList.toggle('is-active', this.activeSkillMode === id);
@@ -555,10 +586,8 @@ class PunpunMergeGame {
         e.preventDefault();
         if (!this.activeSkillMode) this.dropCurrentBall();
       } else if (e.key === '1') {
-        if (!this.anyModalOpen()) this.activateSkill('shake');
-      } else if (e.key === '2') {
         if (!this.anyModalOpen()) this.activateSkill('pop');
-      } else if (e.key === '3') {
+      } else if (e.key === '2') {
         if (!this.anyModalOpen()) this.activateSkill('upgrade');
       }
     });
@@ -579,10 +608,10 @@ class PunpunMergeGame {
     if (this.gameOver || this.dropCooldown > 0) return;
 
     const tierIdx = this.currentTier;
-    // 添加极微小的水平随机扰动 (±0.4px)，防止垂直叠罗汉无限死锁
-    const jitter = (Math.random() - 0.5) * 0.8;
+    // 添加微小水平随机扰动，配合干脆下落初速防止垂直死点堆叠
+    const jitter = (Math.random() - 0.5) * 1.4;
     const x = this.clampAimX(this.aimX + jitter, tierIdx);
-    const ball = createBall(tierIdx, x, WORLD.DROP_Y, { vy: 45 });
+    const ball = createBall(tierIdx, x, WORLD.DROP_Y, { vy: 118 });
     this.balls.push(ball);
 
     sound.playDrop(tierIdx);
@@ -597,7 +626,7 @@ class PunpunMergeGame {
     this.saveSession();
   }
 
-  // ============ 三大抖音风救命爽感道具 ============
+  // ============ 两大策略救场道具（猫爪充能翻倍补充 · 进化棒整局仅 3 次用完不刷新） ============
   setSkillMode(mode) {
     this.activeSkillMode = mode;
     this.hoveredBallId = null;
@@ -606,30 +635,21 @@ class PunpunMergeGame {
 
   activateSkill(skillId) {
     if (this.gameOver) return;
+    if (skillId !== 'pop' && skillId !== 'upgrade') return;
     const count = this.skills[skillId] || 0;
     if (count <= 0) {
-      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '攒满猫薄荷能量即可补充道具喵~', '#FFF4CE', 14);
+      const tip =
+        skillId === 'upgrade'
+          ? '进化棒整局限定 3 次已用完，不再刷新喵~'
+          : `攒满 ${this.getCurrentEnergyMax()} 猫薄荷能量可获新猫爪喵~`;
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, tip, '#FFF4CE', 14);
       sound.playClick();
       return;
     }
 
-    if (skillId === 'shake') {
-      if (this.shakeTimer > 0) return;
-      this.setSkillMode(null);
-      this.skills.shake--;
-      this.shakeTimer = 0.58;
-      this.stageWrap.classList.remove('is-shaking');
-      void this.stageWrap.offsetWidth;
-      this.stageWrap.classList.add('is-shaking');
-      sound.playSkill('shake');
-      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.HEIGHT * 0.34, '🌪️ 颠一颠！', '#FFE082', 24);
-      this.syncEnergyAndSkills();
-      this.saveSession();
-    } else if (skillId === 'pop' || skillId === 'upgrade') {
-      if (this.balls.length === 0) return;
-      sound.playClick();
-      this.setSkillMode(this.activeSkillMode === skillId ? null : skillId);
-    }
+    if (this.balls.length === 0) return;
+    sound.playClick();
+    this.setSkillMode(this.activeSkillMode === skillId ? null : skillId);
   }
 
   applyTargetedSkillAt(wx, wy) {
@@ -637,11 +657,19 @@ class PunpunMergeGame {
     if (!target) return;
 
     if (this.activeSkillMode === 'pop') {
-      this.skills.pop--;
+      this.skills.pop = Math.max(0, (this.skills.pop || 0) - 1);
+      this.skillsUsedCount++;
       sound.playSkill('pop');
       this.pawSlaps.push({ x: target.x, y: target.y, scale: 0.4, alpha: 1, timer: 0.36 });
       this.spawnBurst(target.x, target.y, TIERS[target.tierIndex].bg, 20);
       this.spawnFloatingText(target.x, target.y - 12, '🐾 拍飞!', '#FFB5C2', 21);
+      this.spawnFloatingText(
+        WORLD.WIDTH / 2,
+        WORLD.DANGER_Y + 26,
+        `🌿 充能门槛翻倍 → ${this.getCurrentEnergyMax()}`,
+        '#FFE082',
+        13.5
+      );
       this.balls = this.balls.filter((b) => b.id !== target.id);
       this.setSkillMode(null);
       this.saveSession();
@@ -650,7 +678,9 @@ class PunpunMergeGame {
         this.spawnFloatingText(target.x, target.y - 20, '已经是满级胖胖啦！', '#FFE082', 15);
         return;
       }
-      this.skills.upgrade--;
+      this.skills.upgrade = Math.max(0, (this.skills.upgrade || 0) - 1);
+      this.upgradeUsedCount = Math.min(WORLD.UPGRADE_TOTAL_LIMIT, (this.upgradeUsedCount || 0) + 1);
+      this.skillsUsedCount++;
       sound.playSkill('upgrade');
       const nextIdx = target.tierIndex + 1;
       const newTier = TIERS[nextIdx];
@@ -666,46 +696,68 @@ class PunpunMergeGame {
 
       this.spawnBurst(target.x, target.y, '#FFD166', 22);
       this.rings.push({ x: target.x, y: target.y, r: target.radius * 0.6, maxR: target.radius * 1.9, alpha: 0.85, lineWidth: 4, color: '#FFD166' });
-      this.spawnFloatingText(target.x, target.y - 18, `🪄 进化 Lv.${newTier.level}!`, '#A8F0C6', 21);
+      this.spawnFloatingText(target.x, target.y - 18, `🪄 进化 Lv.${newTier.level}! (剩${this.skills.upgrade}次)`, '#A8F0C6', 20);
+      this.spawnFloatingText(
+        WORLD.WIDTH / 2,
+        WORLD.DANGER_Y + 26,
+        `🌿 充能门槛翻倍 → ${this.getCurrentEnergyMax()}`,
+        '#FFE082',
+        13.5
+      );
       this.unlockTier(nextIdx, true);
       this.setSkillMode(null);
       this.saveSession();
     }
   }
 
-  // ============ 合成结算、连击能量与特效 ============
-  handleMerges(mergePairs) {
-    if (mergePairs.length === 0) return;
+  // ============ 合成结算、多球同时接触全消加分、连击能量与特效 ============
+  handleMerges(mergeGroups) {
+    if (mergeGroups.length === 0) return;
 
-    // 移除已被标记合并的旧球
+    // 移除已被标记合并的全部旧球（无论是 2 球还是 3 球及以上同时接触，整组一次性消除腾出空间！）
     this.balls = this.balls.filter((b) => !b.merging);
 
-    for (const [a, b] of mergePairs) {
-      const mx = (a.x + b.x) * 0.5;
-      const my = (a.y + b.y) * 0.5;
-      const tierIdx = a.tierIndex;
+    for (const group of mergeGroups) {
+      const count = group.length;
+      if (count < 2) continue;
+      const extraCount = count - 2; // 多消球数（3球同消 extra=1，4球同消 extra=2）
+      const tierIdx = group[0].tierIndex;
 
-      // 连击刷新
-      this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
+      let sumX = 0;
+      let sumY = 0;
+      let sumVx = 0;
+      let sumVy = 0;
+      for (const b of group) {
+        sumX += b.x;
+        sumY += b.y;
+        sumVx += b.vx;
+        sumVy += b.vy;
+      }
+      const mx = sumX / count;
+      const my = sumY / count;
+
+      // 连击刷新（多球同消额外叠高连击热度）
+      this.combo = this.comboTimer > 0 ? this.combo + 1 + extraCount : 1 + extraCount;
       this.comboTimer = WORLD.COMBO_WINDOW;
 
       if (tierIdx === TIERS.length - 1) {
-        // 终极彩蛋：两只 Lv.11 巨无霸胖胖合体飞升清场大礼花！
-        const bonus = 1000;
+        // 终极彩蛋：两只或以上 Lv.11 巨无霸胖胖合体飞升清场大礼花！
+        const bonus = 1000 + extraCount * 650;
         this.score += bonus;
         sound.playFanfare();
-        this.screenKick = 9;
-        this.spawnBurst(mx, my, '#FFD166', 46);
-        this.rings.push({ x: mx, y: my, r: 24, maxR: 240, alpha: 1, lineWidth: 6, color: '#FFD166' });
-        this.spawnFloatingText(mx, my - 20, `👑 双胖飞升 +${bonus}!`, '#FFD166', 27);
+        this.screenKick = 9 + extraCount * 2;
+        this.spawnBurst(mx, my, '#FFD166', 46 + extraCount * 14);
+        this.rings.push({ x: mx, y: my, r: 24, maxR: 245, alpha: 1, lineWidth: 6, color: '#FFD166' });
+        this.spawnFloatingText(mx, my - 20, `👑 ${count}胖飞升 +${bonus}!`, '#FFD166', 27);
         this.applyShockwave(mx, my, 240, 320);
         continue;
       }
 
+      // 按规则：整组消除并升 1 阶 + 多消高倍加分！
       const nextIdx = tierIdx + 1;
       const nextTier = TIERS[nextIdx];
-      const avgVx = (a.vx + b.vx) * 0.4;
-      const avgVy = Math.min(40, (a.vy + b.vy) * 0.35 - 35);
+      const avgVx = (sumVx / count) * 0.36;
+      const avgVy = Math.min(38, (sumVy / count) * 0.32 - 32);
 
       const clampedX = Math.max(
         WORLD.WALL_PAD + nextTier.radius,
@@ -720,23 +772,40 @@ class PunpunMergeGame {
       });
       this.balls.push(mergedBall);
 
-      // 连击倍率计分
+      // 连击倍率 × 多球同消暴击加分倍率（3球同消 1.9x，4球同消 2.8x！）
       const comboMult = 1 + Math.min(1.5, (this.combo - 1) * 0.25);
-      const gained = Math.round(nextTier.score * comboMult);
+      const multiMult = 1 + extraCount * 0.9;
+      const gained = Math.round(nextTier.score * comboMult * multiMult);
       this.score += gained;
 
-      // 积攒猫薄荷能量（满 100 自动随机奖励 1 个实用道具！）
-      this.addEnergy(nextTier.energy + (this.combo > 1 ? this.combo * 4 : 0));
+      // 积攒猫薄荷能量（多消额外奖励充能）
+      const energyGain = Math.round(nextTier.energy * (1 + extraCount * 0.65)) + (this.combo > 1 ? this.combo * 4 : 0);
+      this.addEnergy(energyGain);
 
       // 音效 & 微震屏 & 冲击波推开紧邻小球制造爽快连锁
       sound.playMerge(nextIdx, this.combo);
-      if (nextIdx >= 6 || this.combo >= 3) {
-        this.screenKick = Math.min(7, 2 + nextIdx * 0.38);
+      if (nextIdx >= 6 || this.combo >= 3 || extraCount > 0) {
+        this.screenKick = Math.min(8, 2.2 + nextIdx * 0.38 + extraCount * 1.5);
       }
-      this.applyShockwave(clampedX, clampedY, nextTier.radius * 2.1, 125 + nextIdx * 14);
+      this.applyShockwave(clampedX, clampedY, nextTier.radius * (2.1 + extraCount * 0.35), 125 + nextIdx * 14 + extraCount * 35);
 
-      // 粒子与光圈特效
-      this.spawnBurst(clampedX, clampedY, nextTier.bg, 14 + nextIdx * 2);
+      // 若为 3 球及以上同消，在每颗被碰掉的球原位爆出糖霜星屑并叠加金色双光圈！
+      if (extraCount > 0) {
+        for (const b of group) {
+          this.spawnBurst(b.x, b.y, TIERS[tierIdx].bg, 10);
+        }
+        this.rings.push({
+          x: clampedX,
+          y: clampedY,
+          r: nextTier.radius * 0.75,
+          maxR: nextTier.radius * 2.35,
+          alpha: 0.95,
+          lineWidth: 5,
+          color: '#FFD166',
+        });
+      }
+
+      this.spawnBurst(clampedX, clampedY, nextTier.bg, 14 + nextIdx * 2 + extraCount * 8);
       this.rings.push({
         x: clampedX,
         y: clampedY,
@@ -744,20 +813,31 @@ class PunpunMergeGame {
         maxR: nextTier.radius * 1.75,
         alpha: 0.82,
         lineWidth: nextIdx >= 8 ? 4.5 : 3,
-        color: nextIdx >= 9 ? '#FFD166' : '#FFFDF7',
+        color: nextIdx >= 9 || extraCount > 0 ? '#FFD166' : '#FFFDF7',
       });
 
-      this.spawnFloatingText(clampedX, clampedY - nextTier.radius * 0.35, `+${gained}`, '#FFFDF7', nextIdx >= 7 ? 21 : 17);
-
-      if (this.combo >= 2) {
-        const quote = COMBO_QUOTES[Math.min(COMBO_QUOTES.length - 1, this.combo)] || `狂暴连击! x${this.combo}`;
+      if (extraCount > 0) {
+        const multiLabel = count === 3 ? `✨ 三球同消! +${gained}` : `🌟 ${count}球齐消! +${gained}`;
         this.spawnFloatingText(
-          Math.max(85, Math.min(WORLD.WIDTH - 85, clampedX)),
-          Math.max(80, clampedY - nextTier.radius - 16),
-          quote,
+          Math.max(92, Math.min(WORLD.WIDTH - 92, clampedX)),
+          Math.max(76, clampedY - nextTier.radius * 0.45),
+          multiLabel,
           '#FFD166',
-          22
+          23
         );
+      } else {
+        this.spawnFloatingText(clampedX, clampedY - nextTier.radius * 0.35, `+${gained}`, '#FFFDF7', nextIdx >= 7 ? 21 : 17);
+
+        if (this.combo >= 2) {
+          const quote = COMBO_QUOTES[Math.min(COMBO_QUOTES.length - 1, this.combo)] || `狂暴连击! x${this.combo}`;
+          this.spawnFloatingText(
+            Math.max(85, Math.min(WORLD.WIDTH - 85, clampedX)),
+            Math.max(80, clampedY - nextTier.radius - 16),
+            quote,
+            '#FFD166',
+            22
+          );
+        }
       }
 
       this.unlockTier(nextIdx, true);
@@ -783,37 +863,28 @@ class PunpunMergeGame {
   }
 
   addEnergy(amount) {
-    if (this.areAllSkillsMaxed()) {
+    // 进化棒用完不刷新，猫薄荷能量仅用于获取新「猫爪拍拍」
+    if (this.isRefreshableMaxed()) {
       this.energy = 0;
       return;
     }
     this.energy += amount;
+    const curMax = this.getCurrentEnergyMax();
 
-    while (this.energy >= WORLD.ENERGY_MAX) {
-      // 仅从当前数量尚未达到 3 个上限的道具中挑选数量最少的一个补充
-      const candidates = Object.entries(this.skills)
-        .filter(([, count]) => count < WORLD.MAX_SKILL_STACK)
-        .sort((a, b) => a[1] - b[1]);
-
-      if (candidates.length === 0) {
-        this.energy = 0;
-        break;
-      }
-
-      this.energy -= WORLD.ENERGY_MAX;
-      const giftedKey = candidates[0][0];
-      this.skills[giftedKey] = Math.min(WORLD.MAX_SKILL_STACK, this.skills[giftedKey] + 1);
-      const sk = SKILLS[giftedKey];
+    while (this.energy >= curMax && !this.isRefreshableMaxed()) {
+      this.energy -= curMax;
+      this.skills.pop = Math.min(WORLD.MAX_SKILL_STACK, (this.skills.pop || 0) + 1);
+      const sk = SKILLS.pop;
       sound.playPowerupGift();
       this.spawnFloatingText(
         WORLD.WIDTH / 2,
         WORLD.DANGER_Y + 42,
-        `🌿 充能满格！${sk.icon}${sk.name} +1 (${this.skills[giftedKey]}/${WORLD.MAX_SKILL_STACK})`,
+        `🌿 充能满格！${sk.icon}${sk.name} +1 (${this.skills.pop}/${WORLD.MAX_SKILL_STACK})`,
         '#A8F0C6',
         16
       );
 
-      if (this.areAllSkillsMaxed()) {
+      if (this.isRefreshableMaxed()) {
         this.energy = 0;
         break;
       }
@@ -943,10 +1014,6 @@ class PunpunMergeGame {
       }
     }
 
-    if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-    }
-
     if (this.screenKick > 0) {
       this.shakeOffset.x = (Math.random() - 0.5) * this.screenKick * 2;
       this.shakeOffset.y = (Math.random() - 0.5) * this.screenKick * 2;
@@ -957,10 +1024,10 @@ class PunpunMergeGame {
     }
 
     // 物理步进
-    const { mergePairs, maxImpact } = stepPhysics(this, dt);
+    const { mergeGroups, maxImpact } = stepPhysics(this, dt);
 
-    if (mergePairs.length > 0) {
-      this.handleMerges(mergePairs);
+    if (mergeGroups.length > 0) {
+      this.handleMerges(mergeGroups);
     } else if (maxImpact > 150) {
       sound.playBump((maxImpact - 130) / 520);
     }

@@ -5,19 +5,21 @@ export const WORLD = {
   HEIGHT: 620,
   WALL_PAD: 10,
   FLOOR_PAD: 12,
-  DROP_Y: 64,
+  DROP_Y: 62,
   DANGER_Y: 122,
-  GRAVITY: 1680,          // px/s^2
-  SUB_STEPS: 8,           // 子步长求解，确保果冻堆叠稳定不穿模
-  RESTITUTION: 0.24,      // 基础弹性系数
-  FRICTION: 0.08,         // 切向滚动摩擦
-  AIR_DAMPING: 0.9985,
-  UPRIGHT_TORQUE: 2.6,    // 轻柔不倒翁回正系数，让猫脸自然回正更可爱
-  DROP_COOLDOWN: 0.36,    // 投放冷却 (秒)
+  GRAVITY: 2320,          // px/s^2：干脆利落的下落与斜面滚落加速度
+  SUB_STEPS: 8,           // 8 子步高精度求解，堆叠扎实不穿模
+  RESTITUTION: 0.28,      // 清脆微弹跳系数
+  FRICTION: 0.012,        // 超光滑果冻釉面摩擦系数，球碰球瞬间丝滑溜下绝不粘连
+  MERGE_PAD: 2.6,         // 同级外缘轻触即合亲和裕度 (px)
+  AIR_DAMPING: 0.9997,
+  UPRIGHT_TORQUE: 0.6,    // 仅静止后微弱回正，绝不阻碍滚动
+  DROP_COOLDOWN: 0.24,    // 更爽快的连续投放响应 (秒)
   DANGER_LIMIT: 3.0,      // 超出警戒线持续 3 秒触发结算
   COMBO_WINDOW: 2.3,      // 连击判定窗口 (秒)
-  ENERGY_MAX: 180,        // 猫薄荷充能门槛（适度收紧，避免发放过快）
-  MAX_SKILL_STACK: 3,     // 每种道具同时持有上限最多 3 个
+  ENERGY_BASE: 150,       // 猫薄荷初始充能门槛（每次使用任意道具后门槛严格翻倍：150 -> 300 -> 600 -> 1200...）
+  MAX_SKILL_STACK: 3,     // 猫爪拍拍同时持有上限最多 3 个
+  UPGRADE_TOTAL_LIMIT: 3, // 进化逗猫棒整局总计只能用 3 次，用完不再刷新
 };
 
 // 11 阶「胖胖猫宇宙」进化链（半径经过严格几何面积递进调优，兼顾前期爽快与后期挑战）
@@ -28,7 +30,7 @@ export const TIERS = [
     name: '芝士冻干',
     shortName: '冻干',
     en: 'Cheese Bite',
-    radius: 19,
+    radius: 23.5,
     score: 2,
     energy: 6,
     bg: '#FFE79A',
@@ -45,7 +47,7 @@ export const TIERS = [
     name: '蜜桃毛线球',
     shortName: '毛线球',
     en: 'Peach Yarn',
-    radius: 25,
+    radius: 31,
     score: 5,
     energy: 9,
     bg: '#FFB3A7',
@@ -62,7 +64,7 @@ export const TIERS = [
     name: '薄荷小鱼干',
     shortName: '小鱼干',
     en: 'Mint Fishy',
-    radius: 32,
+    radius: 39,
     score: 10,
     energy: 12,
     bg: '#9FE3D8',
@@ -79,7 +81,7 @@ export const TIERS = [
     name: '猫爪麻薯',
     shortName: '猫爪团',
     en: 'Paw Mochi',
-    radius: 40,
+    radius: 48,
     score: 18,
     energy: 16,
     bg: '#FFF4EC',
@@ -96,7 +98,7 @@ export const TIERS = [
     name: '奶盖团子猫',
     shortName: '奶盖猫',
     en: 'Milk Kitty',
-    radius: 49,
+    radius: 58,
     score: 30,
     energy: 20,
     bg: '#FFFDF8',
@@ -113,7 +115,7 @@ export const TIERS = [
     name: '委屈煤球猫',
     shortName: '煤球猫',
     en: 'Mocha Kitty',
-    radius: 59,
+    radius: 69,
     score: 48,
     energy: 25,
     bg: '#D7BFA8',
@@ -130,7 +132,7 @@ export const TIERS = [
     name: '三花麻薯猫',
     shortName: '小三花',
     en: 'Calico Cat',
-    radius: 70,
+    radius: 80,
     score: 72,
     energy: 32,
     bg: '#FFF8EE',
@@ -148,7 +150,7 @@ export const TIERS = [
     name: '橘白小胖墩',
     shortName: '小橘胖',
     en: 'Ginger Chub',
-    radius: 82,
+    radius: 92,
     score: 108,
     energy: 40,
     bg: '#F7BA79',
@@ -165,7 +167,7 @@ export const TIERS = [
     name: '纸箱打盹胖',
     shortName: '纸箱胖',
     en: 'Box Punpun',
-    radius: 95,
+    radius: 105,
     score: 156,
     energy: 50,
     bg: '#F2B572',
@@ -183,7 +185,7 @@ export const TIERS = [
     name: '墨镜酷胖哥',
     shortName: '酷胖哥',
     en: 'Boss Punpun',
-    radius: 109,
+    radius: 119,
     score: 220,
     energy: 65,
     bg: '#EFA962',
@@ -201,7 +203,7 @@ export const TIERS = [
     name: '巨无霸·胖胖本尊',
     shortName: '胖胖本尊',
     en: 'Emperor Punpun',
-    radius: 125,
+    radius: 135,
     score: 360,
     energy: 100,
     bg: '#E8A464',
@@ -236,25 +238,18 @@ export const COMBO_QUOTES = [
 ];
 
 export const SKILLS = {
-  shake: {
-    id: 'shake',
-    name: '颠一颠',
-    icon: '🌪️',
-    key: '1',
-    desc: '晃动果冻罐，抖落缝隙促成连锁合成',
-  },
   pop: {
     id: 'pop',
     name: '猫爪拍拍',
     icon: '🐾',
-    key: '2',
-    desc: '点选任意一颗挡路小球，一爪拍成星尘',
+    key: '1',
+    desc: '点选任意一颗挡路小球拍成星尘（充能补充，持有上限 3）',
   },
   upgrade: {
     id: 'upgrade',
     name: '进化逗猫棒',
     icon: '🪄',
-    key: '3',
-    desc: '点选任意猫球（Lv.10 以下）原地升一阶',
+    key: '2',
+    desc: '点选猫球原地升一阶（整局限定 3 次，用完不再刷新）',
   },
 };
