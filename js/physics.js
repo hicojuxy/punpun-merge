@@ -1,7 +1,7 @@
 // 胖胖果冻罐 — 8 子步高精度果冻物理、纯滚动库仑摩擦与多点支撑稳态休眠求解器
 // 兼顾：单球斜坡顺滑滚落不粘滞 + 双球凹槽/墙角啮合迅速刹停零晃动 + 三球及以上同级同时接触全消
 
-import { TIERS, WORLD } from './config.js?v=7';
+import { TIERS, WORLD } from './config.js?v=8';
 
 let nextBallId = 1;
 

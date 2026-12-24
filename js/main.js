@@ -1,9 +1,9 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=7';
-import { sound } from './audio.js?v=7';
-import { createBall, stepPhysics } from './physics.js?v=7';
-import { Renderer, roundRectPath } from './renderer.js?v=7';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=8';
+import { sound } from './audio.js?v=8';
+import { createBall, stepPhysics } from './physics.js?v=8';
+import { Renderer, roundRectPath } from './renderer.js?v=8';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -86,6 +86,9 @@ class PunpunMergeGame {
     }
 
     this.lastFrameTime = performance.now();
+    this.fps = 60;
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
     requestAnimationFrame((now) => this.loop(now));
   }
 
@@ -973,10 +976,19 @@ class PunpunMergeGame {
     });
   }
 
-  // ============ 主帧循环 ============
+  // ============ 主帧循环（锁稳 60fps+ 丝滑渲染与固定上限物理步长） ============
   loop(now) {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
+    if (rawDt > 0 && rawDt < 0.25) {
+      this._fpsFrames++;
+      this._fpsAccum += rawDt;
+      if (this._fpsAccum >= 0.5) {
+        this.fps = Math.round(this._fpsFrames / this._fpsAccum);
+        this._fpsFrames = 0;
+        this._fpsAccum = 0;
+      }
+    }
     const dt = Math.min(0.033, Math.max(0.001, rawDt));
     this.elapsed += dt;
 

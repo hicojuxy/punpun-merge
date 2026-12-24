@@ -319,6 +319,8 @@ kbd {
     0 18px 38px rgba(30, 42, 36, 0.14);
   overflow: hidden;
   touch-action: none;
+  contain: layout paint;
+  transform: translateZ(0);
 }
 
 .jar-frame.is-shaking {
@@ -340,6 +342,7 @@ kbd {
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+  transform: translateZ(0);
 }
 
 /* 罐内顶部轻提示条 */

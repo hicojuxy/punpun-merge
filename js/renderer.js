@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存、次表面透光果冻材质 & 立体水晶玻璃工坊渲染器
 
-import { TIERS, WORLD } from './config.js?v=7';
+import { TIERS, WORLD } from './config.js?v=8';
 
 // 兼容 iOS < 15.4 与各类移动端内置 WebView 的安全圆角矩形路径
 export function roundRectPath(g, x, y, w, h, rad = 8) {
@@ -29,10 +29,14 @@ export class Renderer {
     this.canvas = canvas;
     this.stageWrap = canvas.parentElement;
     this.stageCol = this.stageWrap ? this.stageWrap.parentElement : null;
-    this.ctx = canvas.getContext('2d');
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     this.spriteCache = new Map();
+    this.normalBallCache = new Map();
+    this.glossCache = new Map();
     this.previewCache = new Map();
+    this.bgLayer = null;
+    this.fgLayer = null;
     // 罐内阳光漂浮绒光微尘
     this.sunMotes = Array.from({ length: 18 }, (_, i) => ({
       x: ((i * 73) % (WORLD.WIDTH - 40)) + 20,
@@ -63,10 +67,178 @@ export class Renderer {
 
   resize() {
     this.fitStage();
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     this.canvas.width = Math.round(WORLD.WIDTH * this.dpr);
     this.canvas.height = Math.round(WORLD.HEIGHT * this.dpr);
     this.spriteCache.clear();
+    this.normalBallCache.clear();
+    this.glossCache.clear();
+    this.buildStaticLayers();
+  }
+
+  // 一次性预烘焙全屏静态背景（暖阳底色、斜射光束、方格网、原木底座）与前景水晶玻璃罩，每帧仅 1 次 drawImage 稳锁 60fps+
+  buildStaticLayers() {
+    const pw = Math.round(WORLD.WIDTH * this.dpr);
+    const ph = Math.round(WORLD.HEIGHT * this.dpr);
+
+    // 1. 静态背景层
+    const bg = document.createElement('canvas');
+    bg.width = pw;
+    bg.height = ph;
+    const bgCtx = bg.getContext('2d', { alpha: false }) || bg.getContext('2d');
+    bgCtx.scale(this.dpr, this.dpr);
+
+    const bgGrad = bgCtx.createLinearGradient(0, 0, WORLD.WIDTH * 0.35, WORLD.HEIGHT);
+    bgGrad.addColorStop(0, '#FFFDF9');
+    bgGrad.addColorStop(0.36, '#FCF6E8');
+    bgGrad.addColorStop(0.85, '#F5EBD6');
+    bgGrad.addColorStop(1, '#EADBC0');
+    bgCtx.fillStyle = bgGrad;
+    bgCtx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+    // 午后窗棂斜射暖阳丁达尔光束
+    const beamGrad = bgCtx.createLinearGradient(0, 0, WORLD.WIDTH * 0.85, WORLD.HEIGHT * 0.78);
+    beamGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
+    beamGrad.addColorStop(0.55, 'rgba(255, 236, 185, 0.12)');
+    beamGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    bgCtx.fillStyle = beamGrad;
+    [
+      [-30, 115, 195],
+      [135, 95, 210],
+      [275, 75, 190],
+    ].forEach(([sx, wTop, shift]) => {
+      bgCtx.beginPath();
+      bgCtx.moveTo(sx, 0);
+      bgCtx.lineTo(sx + wTop, 0);
+      bgCtx.lineTo(sx + wTop + shift, WORLD.HEIGHT);
+      bgCtx.lineTo(sx + shift * 0.82, WORLD.HEIGHT);
+      bgCtx.closePath();
+      bgCtx.fill();
+    });
+
+    // 工坊细方格纸暗纹
+    bgCtx.strokeStyle = 'rgba(30, 42, 36, 0.036)';
+    bgCtx.lineWidth = 1;
+    const grid = 28;
+    bgCtx.beginPath();
+    for (let x = grid; x < WORLD.WIDTH; x += grid) {
+      bgCtx.moveTo(x, WORLD.DANGER_Y);
+      bgCtx.lineTo(x, WORLD.HEIGHT - WORLD.FLOOR_PAD);
+    }
+    for (let y = WORLD.DANGER_Y; y < WORLD.HEIGHT - WORLD.FLOOR_PAD; y += grid) {
+      bgCtx.moveTo(WORLD.WALL_PAD, y);
+      bgCtx.lineTo(WORLD.WIDTH - WORLD.WALL_PAD, y);
+    }
+    bgCtx.stroke();
+
+    // 罐底立体双层胡桃原木软垫底座 + 环境光遮蔽阴影
+    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
+    const aoGrad = bgCtx.createLinearGradient(0, floorY - 26, 0, floorY);
+    aoGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
+    aoGrad.addColorStop(1, 'rgba(74, 53, 37, 0.09)');
+    bgCtx.fillStyle = aoGrad;
+    bgCtx.fillRect(0, floorY - 26, WORLD.WIDTH, 26);
+
+    const woodGrad = bgCtx.createLinearGradient(0, floorY, 0, WORLD.HEIGHT);
+    woodGrad.addColorStop(0, '#E9D8BE');
+    woodGrad.addColorStop(0.35, '#DEC6A4');
+    woodGrad.addColorStop(1, '#C9AC85');
+    bgCtx.fillStyle = woodGrad;
+    bgCtx.fillRect(0, floorY, WORLD.WIDTH, WORLD.FLOOR_PAD + 4);
+
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, floorY + 1);
+    bgCtx.lineTo(WORLD.WIDTH, floorY + 1);
+    bgCtx.strokeStyle = 'rgba(255, 252, 242, 0.72)';
+    bgCtx.lineWidth = 2;
+    bgCtx.stroke();
+
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, floorY);
+    bgCtx.lineTo(WORLD.WIDTH, floorY);
+    bgCtx.strokeStyle = 'rgba(74, 53, 37, 0.34)';
+    bgCtx.lineWidth = 1.8;
+    bgCtx.stroke();
+
+    this.bgLayer = bg;
+
+    // 2. 前景立体弧面水晶玻璃罐边缘折射高光罩
+    const fg = document.createElement('canvas');
+    fg.width = pw;
+    fg.height = ph;
+    const fgCtx = fg.getContext('2d');
+    fgCtx.scale(this.dpr, this.dpr);
+
+    const leftGlass = fgCtx.createLinearGradient(0, 0, 26, 0);
+    leftGlass.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
+    leftGlass.addColorStop(0.42, 'rgba(255, 255, 255, 0.22)');
+    leftGlass.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    fgCtx.fillStyle = leftGlass;
+    fgCtx.fillRect(2, 10, 24, floorY - 14);
+
+    fgCtx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    fgCtx.fillRect(5, WORLD.DANGER_Y - 18, 3.5, floorY - WORLD.DANGER_Y + 6);
+
+    const rightGlass = fgCtx.createLinearGradient(WORLD.WIDTH - 22, 0, WORLD.WIDTH, 0);
+    rightGlass.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    rightGlass.addColorStop(0.65, 'rgba(255, 250, 236, 0.24)');
+    rightGlass.addColorStop(1, 'rgba(74, 53, 37, 0.08)');
+    fgCtx.fillStyle = rightGlass;
+    fgCtx.fillRect(WORLD.WIDTH - 22, 10, 22, floorY - 14);
+
+    fgCtx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    fgCtx.fillRect(WORLD.WIDTH - 8.5, WORLD.DANGER_Y - 10, 2.5, floorY - WORLD.DANGER_Y - 4);
+
+    this.fgLayer = fg;
+  }
+
+  // 生成常态表情完整球体离屏精灵（覆盖场上 95% 常态球，每帧零矢量路径开销）
+  getNormalBallSprite(tierIndex) {
+    if (this.normalBallCache.has(tierIndex)) {
+      return this.normalBallCache.get(tierIndex);
+    }
+    const base = this.getBaseSprite(tierIndex);
+    const tier = TIERS[tierIndex];
+    const r = tier.radius;
+    const off = document.createElement('canvas');
+    off.width = base.canvas.width;
+    off.height = base.canvas.height;
+    const g = off.getContext('2d');
+    g.drawImage(base.canvas, 0, 0);
+    g.scale(this.dpr, this.dpr);
+    g.translate(base.half, base.half);
+    this.drawFace(g, tier, r, {
+      blinking: false,
+      happy: false,
+      shock: false,
+      danger: false,
+      time: 0,
+      omitSleepBubble: true,
+    });
+    const entry = { canvas: off, half: base.half, size: base.half * 2 };
+    this.normalBallCache.set(tierIndex, entry);
+    return entry;
+  }
+
+  // 生成世界空间果冻 SSS 次表面透光与水滴高光离屏贴图（彻底消灭每帧每球的 ctx.clip() 与实时渐变创建）
+  getGlossSprite(tierIndex) {
+    if (this.glossCache.has(tierIndex)) {
+      return this.glossCache.get(tierIndex);
+    }
+    const tier = TIERS[tierIndex];
+    const r = tier.radius;
+    const half = Math.ceil(r) + 2;
+    const size = half * 2;
+    const off = document.createElement('canvas');
+    off.width = Math.round(size * this.dpr);
+    off.height = Math.round(size * this.dpr);
+    const g = off.getContext('2d');
+    g.scale(this.dpr, this.dpr);
+    g.translate(half, half);
+    this.drawWorldGloss(g, tier, r);
+    const entry = { canvas: off, half, size };
+    this.glossCache.set(tierIndex, entry);
+    return entry;
   }
 
   // 生成单阶角色的高精度离屏底图（不含眨眼/动态嘴型，保证 120fps 零卡顿）
@@ -612,7 +784,7 @@ export class Renderer {
     }
 
     // 纸箱打盹胖的小呼噜睡眠气泡
-    if (tier.kind === 'cat-box' && !state.shock && !state.danger && !state.happy) {
+    if (tier.kind === 'cat-box' && !state.omitSleepBubble && !state.shock && !state.danger && !state.happy) {
       const bubbleR = r * (0.09 + Math.sin(state.time * 3.2) * 0.028);
       g.fillStyle = 'rgba(220, 245, 255, 0.72)';
       g.strokeStyle = 'rgba(77, 45, 20, 0.45)';
@@ -647,8 +819,10 @@ export class Renderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // 屏幕震动 / 颠一颠位移偏移
+    // 屏幕震动位移偏移（alpha:false 下先补底色防边缘露黑）
     if (game.shakeOffset.x !== 0 || game.shakeOffset.y !== 0) {
+      ctx.fillStyle = '#F5EBD6';
+      ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
       ctx.translate(game.shakeOffset.x, game.shakeOffset.y);
     }
 
@@ -715,132 +889,38 @@ export class Renderer {
   }
 
   drawBackground(ctx, game) {
-    // 1. 午后暖阳奶油水晶玻璃罐景深底色
-    const bgGrad = ctx.createLinearGradient(0, 0, WORLD.WIDTH * 0.35, WORLD.HEIGHT);
-    bgGrad.addColorStop(0, '#FFFDF9');
-    bgGrad.addColorStop(0.36, '#FCF6E8');
-    bgGrad.addColorStop(0.85, '#F5EBD6');
-    bgGrad.addColorStop(1, '#EADBC0');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+    // 1. 直接贴入预烘焙高清静态背景层（含暖阳渐变、丁达尔光束、方格纸、胡桃原木底座与 AO）
+    if (!this.bgLayer) this.buildStaticLayers();
+    ctx.drawImage(this.bgLayer, 0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-    // 2. 午后窗棂斜射暖阳丁达尔光束 (Warm Diagonal Sunbeams)
-    ctx.save();
-    const beamGrad = ctx.createLinearGradient(0, 0, WORLD.WIDTH * 0.85, WORLD.HEIGHT * 0.78);
-    beamGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
-    beamGrad.addColorStop(0.55, 'rgba(255, 236, 185, 0.12)');
-    beamGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
-    ctx.fillStyle = beamGrad;
-    [
-      [-30, 115, 195],
-      [135, 95, 210],
-      [275, 75, 190],
-    ].forEach(([sx, wTop, shift]) => {
-      ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx + wTop, 0);
-      ctx.lineTo(sx + wTop + shift, WORLD.HEIGHT);
-      ctx.lineTo(sx + shift * 0.82, WORLD.HEIGHT);
-      ctx.closePath();
-      ctx.fill();
-    });
-    ctx.restore();
-
-    // 3. 工坊细方格纸暗纹
-    ctx.strokeStyle = 'rgba(30, 42, 36, 0.036)';
-    ctx.lineWidth = 1;
-    const grid = 28;
+    // 2. 阳光中缓缓漂浮的金色绒光微粒（轻量无 GC 合批绘制）
+    const spanY = WORLD.HEIGHT - 90;
+    ctx.fillStyle = 'rgba(255, 206, 102, 0.34)';
     ctx.beginPath();
-    for (let x = grid; x < WORLD.WIDTH; x += grid) {
-      ctx.moveTo(x, WORLD.DANGER_Y);
-      ctx.lineTo(x, WORLD.HEIGHT - WORLD.FLOOR_PAD);
-    }
-    for (let y = WORLD.DANGER_Y; y < WORLD.HEIGHT - WORLD.FLOOR_PAD; y += grid) {
-      ctx.moveTo(WORLD.WALL_PAD, y);
-      ctx.lineTo(WORLD.WIDTH - WORLD.WALL_PAD, y);
-    }
-    ctx.stroke();
-
-    // 4. 阳光中缓缓漂浮的金色绒光微粒
-    ctx.save();
-    for (const m of this.sunMotes) {
-      const my = ((m.y - game.elapsed * m.spd) % (WORLD.HEIGHT - 90) + (WORLD.HEIGHT - 90)) % (WORLD.HEIGHT - 90) + 60;
+    for (let i = 0; i < this.sunMotes.length; i++) {
+      const m = this.sunMotes[i];
+      const my = (((m.y - game.elapsed * m.spd) % spanY) + spanY) % spanY + 60;
       const mx = m.x + Math.sin(game.elapsed * 1.1 + m.phase) * 9;
-      const alpha = 0.24 + 0.22 * Math.sin(game.elapsed * 2.1 + m.phase);
-      ctx.fillStyle = `rgba(255, 206, 102, ${alpha.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
-      ctx.fill();
+      const rad = m.r * (0.78 + 0.28 * Math.sin(game.elapsed * 2.1 + m.phase));
+      ctx.moveTo(mx + rad, my);
+      ctx.arc(mx, my, rad, 0, Math.PI * 2);
     }
-    ctx.restore();
+    ctx.fill();
 
-    // 5. 罐底立体双层胡桃原木软垫底座 + 环境光遮蔽阴影
-    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
-    const aoGrad = ctx.createLinearGradient(0, floorY - 26, 0, floorY);
-    aoGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
-    aoGrad.addColorStop(1, 'rgba(74, 53, 37, 0.09)');
-    ctx.fillStyle = aoGrad;
-    ctx.fillRect(0, floorY - 26, WORLD.WIDTH, 26);
-
-    const woodGrad = ctx.createLinearGradient(0, floorY, 0, WORLD.HEIGHT);
-    woodGrad.addColorStop(0, '#E9D8BE');
-    woodGrad.addColorStop(0.35, '#DEC6A4');
-    woodGrad.addColorStop(1, '#C9AC85');
-    ctx.fillStyle = woodGrad;
-    ctx.fillRect(0, floorY, WORLD.WIDTH, WORLD.FLOOR_PAD + 4);
-
-    // 底座顶面高光倒角线
-    ctx.beginPath();
-    ctx.moveTo(0, floorY + 1);
-    ctx.lineTo(WORLD.WIDTH, floorY + 1);
-    ctx.strokeStyle = 'rgba(255, 252, 242, 0.72)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(0, floorY);
-    ctx.lineTo(WORLD.WIDTH, floorY);
-    ctx.strokeStyle = 'rgba(74, 53, 37, 0.34)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // Fever 狂热连击金橙流光边框
+    // 3. Fever 狂热连击金橙流光边框
     if (game.combo >= 3) {
       ctx.save();
-      ctx.strokeStyle = `rgba(232, 132, 74, ${0.22 + Math.sin(game.elapsed * 8) * 0.1})`;
+      ctx.strokeStyle = `rgba(232, 132, 74, ${(0.22 + Math.sin(game.elapsed * 8) * 0.1).toFixed(3)})`;
       ctx.lineWidth = 9;
       ctx.strokeRect(4, 4, WORLD.WIDTH - 8, WORLD.HEIGHT - 8);
       ctx.restore();
     }
   }
 
-  // 前景立体弧面水晶玻璃罐边缘折射高光罩
+  // 前景立体弧面水晶玻璃罐边缘折射高光罩（直接贴入预烘焙静态前景层）
   drawGlassForeground(ctx) {
-    const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
-    ctx.save();
-    // 左侧宽幅柔光玻璃弧面反射带
-    const leftGlass = ctx.createLinearGradient(0, 0, 26, 0);
-    leftGlass.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
-    leftGlass.addColorStop(0.42, 'rgba(255, 255, 255, 0.22)');
-    leftGlass.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = leftGlass;
-    ctx.fillRect(2, 10, 24, floorY - 14);
-
-    // 左侧锐利玻璃棱边高光线
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
-    ctx.fillRect(5, WORLD.DANGER_Y - 18, 3.5, floorY - WORLD.DANGER_Y + 6);
-
-    // 右侧背光玻璃内壁微折射与立体厚度暗边
-    const rightGlass = ctx.createLinearGradient(WORLD.WIDTH - 22, 0, WORLD.WIDTH, 0);
-    rightGlass.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    rightGlass.addColorStop(0.65, 'rgba(255, 250, 236, 0.24)');
-    rightGlass.addColorStop(1, 'rgba(74, 53, 37, 0.08)');
-    ctx.fillStyle = rightGlass;
-    ctx.fillRect(WORLD.WIDTH - 22, 10, 22, floorY - 14);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
-    ctx.fillRect(WORLD.WIDTH - 8.5, WORLD.DANGER_Y - 10, 2.5, floorY - WORLD.DANGER_Y - 4);
-    ctx.restore();
+    if (!this.fgLayer) this.buildStaticLayers();
+    ctx.drawImage(this.fgLayer, 0, 0, WORLD.WIDTH, WORLD.HEIGHT);
   }
 
   drawDangerLine(ctx, game) {
@@ -931,16 +1011,21 @@ export class Renderer {
     ctx.scale(appearScale, appearScale);
     if (!ready) ctx.globalAlpha = 0.62;
 
-    const sprite = this.getBaseSprite(tierIndex);
-    ctx.drawImage(sprite.canvas, -sprite.half, -sprite.half, sprite.half * 2, sprite.half * 2);
-    this.drawFace(ctx, tier, r, {
-      blinking: false,
-      happy: false,
-      shock: false,
-      danger: false,
-      time: game.elapsed,
-    });
-    this.drawWorldGloss(ctx, tier, r);
+    const normalSprite = this.getNormalBallSprite(tierIndex);
+    ctx.drawImage(normalSprite.canvas, -normalSprite.half, -normalSprite.half, normalSprite.size, normalSprite.size);
+    if (tier.kind === 'cat-box') {
+      const mouthY = r * 0.02 - r * 0.08 + r * 0.14;
+      const bubbleR = r * (0.09 + Math.sin(game.elapsed * 3.2) * 0.028);
+      ctx.fillStyle = 'rgba(220, 245, 255, 0.72)';
+      ctx.strokeStyle = 'rgba(77, 45, 20, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(r * 0.16, mouthY - r * 0.02, bubbleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    const gloss = this.getGlossSprite(tierIndex);
+    ctx.drawImage(gloss.canvas, -gloss.half, -gloss.half, gloss.size, gloss.size);
     ctx.restore();
   }
 
@@ -981,25 +1066,40 @@ export class Renderer {
       ctx.rotate(-b.squashAngle);
     }
 
-    // 3. 刚体自身滚动角度（毛色耳朵与表情随球转动）
+    // 3. 刚体自身滚动角度（常态球直接走 1 次合并精灵贴图，眨眼/开心/受惊/危机时切换动态五官）
     ctx.save();
     ctx.rotate(b.angle);
 
-    // 绘制缓存底图
-    ctx.drawImage(sprite.canvas, -sprite.half, -sprite.half, sprite.half * 2, sprite.half * 2);
-
-    // 绘制实时鲜活表情
-    this.drawFace(ctx, tier, b.radius, {
-      blinking: b.blinkDur > 0,
-      happy: b.happyTimer > 0,
-      shock: b.shockTimer > 0,
-      danger: b.inDanger,
-      time: game.elapsed + b.id * 0.7,
-    });
+    const isDynamicFace = b.blinkDur > 0 || b.happyTimer > 0 || b.shockTimer > 0 || b.inDanger;
+    if (!isDynamicFace) {
+      const normalSprite = this.getNormalBallSprite(b.tierIndex);
+      ctx.drawImage(normalSprite.canvas, -normalSprite.half, -normalSprite.half, normalSprite.size, normalSprite.size);
+      if (tier.kind === 'cat-box') {
+        const mouthY = b.radius * 0.02 - b.radius * 0.08 + b.radius * 0.14;
+        const bubbleR = b.radius * (0.09 + Math.sin((game.elapsed + b.id * 0.7) * 3.2) * 0.028);
+        ctx.fillStyle = 'rgba(220, 245, 255, 0.72)';
+        ctx.strokeStyle = 'rgba(77, 45, 20, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(b.radius * 0.16, mouthY - b.radius * 0.02, bubbleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      ctx.drawImage(sprite.canvas, -sprite.half, -sprite.half, sprite.half * 2, sprite.half * 2);
+      this.drawFace(ctx, tier, b.radius, {
+        blinking: b.blinkDur > 0,
+        happy: b.happyTimer > 0,
+        shock: b.shockTimer > 0,
+        danger: b.inDanger,
+        time: game.elapsed + b.id * 0.7,
+      });
+    }
     ctx.restore();
 
-    // 4. 在不旋转的世界光照空间叠加晶莹水滴高光与次表面果冻透射光！
-    this.drawWorldGloss(ctx, tier, b.radius);
+    // 4. 在不旋转的世界光照空间叠加预烘焙晶莹水滴高光与次表面果冻透射光（零 clip 零渐变开销！）
+    const gloss = this.getGlossSprite(b.tierIndex);
+    ctx.drawImage(gloss.canvas, -gloss.half, -gloss.half, gloss.size, gloss.size);
 
     // 刚合成瞬间的水润闪白柔光罩
     if (b.flashAlpha > 0.01) {
