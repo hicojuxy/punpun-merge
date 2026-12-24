@@ -450,6 +450,12 @@ kbd {
   color: var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
   transition: transform 0.1s ease;
+  white-space: nowrap;
+}
+
+.icon-btn.is-high-fps {
+  background: #ffe59e;
+  color: #1e2a24;
 }
 
 .icon-btn:active {

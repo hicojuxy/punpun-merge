@@ -1,15 +1,16 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=8';
-import { sound } from './audio.js?v=8';
-import { createBall, stepPhysics } from './physics.js?v=8';
-import { Renderer, roundRectPath } from './renderer.js?v=8';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=9';
+import { sound } from './audio.js?v=9';
+import { createBall, stepPhysics } from './physics.js?v=9';
+import { Renderer, roundRectPath } from './renderer.js?v=9';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
   EMPERORS: 'punpun_merge_emperors_v1',
   UNLOCKED: 'punpun_merge_unlocked_v1',
   SESSION: 'punpun_merge_session_v1',
+  FPS_TARGET: 'punpun_merge_fps_target_v1',
 };
 
 function safeGet(key, fallback = '') {
@@ -48,6 +49,8 @@ class PunpunMergeGame {
     this.bestScore = parseInt(safeGet(STORAGE_KEYS.BEST, '0'), 10) || 0;
     this.emperorCount = parseInt(safeGet(STORAGE_KEYS.EMPERORS, '0'), 10) || 0;
     this.unlockedSet = this.loadUnlockedSet();
+    // 默认开启 120 帧极速高刷模式（支持切换 120 / 60）
+    this.targetFps = parseInt(safeGet(STORAGE_KEYS.FPS_TARGET, '120'), 10) === 60 ? 60 : 120;
 
     this.currentTier = 0;
     this.nextTier = this.rollSpawnTier();
@@ -86,7 +89,8 @@ class PunpunMergeGame {
     }
 
     this.lastFrameTime = performance.now();
-    this.fps = 60;
+    this.lastPacedTime = this.lastFrameTime;
+    this.fps = this.targetFps;
     this._fpsFrames = 0;
     this._fpsAccum = 0;
     requestAnimationFrame((now) => this.loop(now));
@@ -240,6 +244,22 @@ class PunpunMergeGame {
       });
     });
 
+    document.querySelectorAll('.js-btn-fps').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.targetFps = this.targetFps === 120 ? 60 : 120;
+        safeSet(STORAGE_KEYS.FPS_TARGET, String(this.targetFps));
+        this.syncFpsBtns();
+        this.spawnFloatingText(
+          WORLD.WIDTH / 2,
+          WORLD.DANGER_Y + 34,
+          this.targetFps === 120 ? '⚡ 已开启 120帧 极速高刷模式' : '🔋 已切换 60帧 均衡省电模式',
+          '#FFE082',
+          15
+        );
+      });
+    });
+
     document.querySelectorAll('.js-btn-dex').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.playClick();
@@ -343,6 +363,14 @@ class PunpunMergeGame {
     const icon = sound.muted ? '🔇' : '🔊';
     document.querySelectorAll('.js-btn-sound').forEach((el) => {
       el.textContent = icon;
+    });
+  }
+
+  syncFpsBtns() {
+    document.querySelectorAll('.js-btn-fps').forEach((el) => {
+      const isMobileBtn = el.closest('.m-icon-btns');
+      el.textContent = isMobileBtn ? `${this.targetFps}帧` : `${this.targetFps === 120 ? '⚡' : '🔋'} ${this.targetFps}帧`;
+      el.classList.toggle('is-high-fps', this.targetFps === 120);
     });
   }
 
@@ -489,6 +517,7 @@ class PunpunMergeGame {
 
   syncAllUI() {
     this.syncSoundBtns();
+    this.syncFpsBtns();
     this.syncScores();
     this.syncNextPreview();
     this.syncEnergyAndSkills();
@@ -976,8 +1005,16 @@ class PunpunMergeGame {
     });
   }
 
-  // ============ 主帧循环（锁稳 60fps+ 丝滑渲染与固定上限物理步长） ============
+  // ============ 主帧循环（原生支持 120fps 高刷满血直通 & 60fps 精确相位节流） ============
   loop(now) {
+    requestAnimationFrame((t) => this.loop(t));
+
+    // 当选择 60帧 省电模式（或在 >140Hz 超高刷显示器上跑 120帧 模式）时，精确相位对齐目标帧间隔
+    const minInterval = this.targetFps === 60 ? 1000 / 61.5 : 1000 / 124;
+    const sincePaced = now - this.lastPacedTime;
+    if (sincePaced < minInterval) return;
+    this.lastPacedTime = now - (sincePaced % minInterval);
+
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     if (rawDt > 0 && rawDt < 0.25) {
@@ -999,7 +1036,6 @@ class PunpunMergeGame {
     }
 
     this.renderer.render(this);
-    requestAnimationFrame((t) => this.loop(t));
   }
 
   update(dt) {
@@ -1112,8 +1148,8 @@ class PunpunMergeGame {
         continue;
       }
       ft.y += ft.vy * dt;
-      ft.vy *= 0.94;
-      ft.scale += (1 - ft.scale) * Math.min(1, dt * 16);
+      ft.vy *= Math.pow(0.94, dt * 60);
+      ft.scale += (1 - ft.scale) * (1 - Math.exp(-16 * dt));
       ft.alpha = Math.min(1, ft.life / (ft.maxLife * 0.4));
     }
   }

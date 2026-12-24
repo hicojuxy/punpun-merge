@@ -1,7 +1,7 @@
 // 胖胖果冻罐 — 8 子步高精度果冻物理、纯滚动库仑摩擦与多点支撑稳态休眠求解器
 // 兼顾：单球斜坡顺滑滚落不粘滞 + 双球凹槽/墙角啮合迅速刹停零晃动 + 三球及以上同级同时接触全消
 
-import { TIERS, WORLD } from './config.js?v=8';
+import { TIERS, WORLD } from './config.js?v=9';
 
 let nextBallId = 1;
 
@@ -61,7 +61,9 @@ function clampWallAndFloorPosition(b, leftWall, rightWall, floorY) {
 
 export function stepPhysics(game, dt) {
   const balls = game.balls;
-  const subDt = dt / WORLD.SUB_STEPS;
+  // 120fps 高刷帧 (dt <= 0.011s) 采用 5 子步即达 600Hz 物理采样率，兼顾超低 CPU 开销与 60/120Hz 完全一致的物理手感
+  const subSteps = dt <= 0.011 ? 5 : WORLD.SUB_STEPS;
+  const subDt = dt / subSteps;
   const leftWall = WORLD.WALL_PAD;
   const rightWall = WORLD.WIDTH - WORLD.WALL_PAD;
   const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
@@ -78,10 +80,11 @@ export function stepPhysics(game, dt) {
   };
   let maxImpact = 0;
 
-  const airDrag = WORLD.AIR_DAMPING;
-  const floorFrictionDecay = 1 - 1.45 * subDt; // 地面适度滚动摩擦，滚出一段合理距离后平稳停住
+  // 严格帧率无关的时间指数空气阻尼（60fps 与 120fps 下滚落速度 100% 一致）
+  const airDrag = Math.pow(WORLD.AIR_DAMPING, subDt * 480);
+  const floorFrictionDecay = Math.max(0, 1 - 1.45 * subDt);
 
-  for (let step = 0; step < WORLD.SUB_STEPS; step++) {
+  for (let step = 0; step < subSteps; step++) {
     // 重置本子步支撑计数与唯一的下球法向记录
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
