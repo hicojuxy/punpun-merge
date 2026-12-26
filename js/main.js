@@ -1,9 +1,10 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=9';
-import { sound } from './audio.js?v=9';
-import { createBall, stepPhysics } from './physics.js?v=9';
-import { Renderer, roundRectPath } from './renderer.js?v=9';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=10';
+import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from './modes.js?v=10';
+import { sound } from './audio.js?v=10';
+import { createBall, stepPhysics } from './physics.js?v=10';
+import { Renderer, roundRectPath } from './renderer.js?v=10';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -11,6 +12,8 @@ const STORAGE_KEYS = {
   UNLOCKED: 'punpun_merge_unlocked_v1',
   SESSION: 'punpun_merge_session_v1',
   FPS_TARGET: 'punpun_merge_fps_target_v1',
+  MODE: 'punpun_merge_mode_v1',
+  STATS: 'punpun_merge_stats_v1',
 };
 
 function safeGet(key, fallback = '') {
@@ -26,6 +29,11 @@ function safeSet(key, val) {
     localStorage.setItem(key, val);
   } catch (_) {}
 }
+
+// 经典模式沿用旧键名，老玩家的最高分和没打完的一局都能接上
+const bestKey = (mode) => (mode === 'classic' ? STORAGE_KEYS.BEST : `${STORAGE_KEYS.BEST}_${mode}`);
+const sessionKey = (mode) => (mode === 'classic' ? STORAGE_KEYS.SESSION : `${STORAGE_KEYS.SESSION}_${mode}`);
+const MODAL_IDS = ['dexModal', 'resultModal', 'restartModal', 'celebModal', 'postcardModal', 'modeModal'];
 
 function safeRemove(key) {
   try {
@@ -46,15 +54,22 @@ class PunpunMergeGame {
     this.floatingTexts = [];
 
     this.score = 0;
-    this.bestScore = parseInt(safeGet(STORAGE_KEYS.BEST, '0'), 10) || 0;
+    const savedMode = safeGet(STORAGE_KEYS.MODE, 'classic');
+    this.mode = Object.hasOwn(MODES, savedMode) ? savedMode : 'classic';
+    this.today = dayKey();
+    this.bestScore = this.loadBest(this.mode);
+    this.stats = this.loadStats();
     this.emperorCount = parseInt(safeGet(STORAGE_KEYS.EMPERORS, '0'), 10) || 0;
     this.unlockedSet = this.loadUnlockedSet();
     // 默认开启 120 帧极速高刷模式（支持切换 120 / 60）
     this.targetFps = parseInt(safeGet(STORAGE_KEYS.FPS_TARGET, '120'), 10) === 60 ? 60 : 120;
 
+    this.rollIndex = 0;
     this.currentTier = 0;
-    this.nextTier = this.rollSpawnTier();
+    this.nextTier = 0;
     this.maxSessionTier = 0;
+    this.timeLeft = 0;
+    this.undoState = null;
 
     this.aimX = WORLD.WIDTH / 2;
     this.dropCooldown = 0;
@@ -64,8 +79,8 @@ class PunpunMergeGame {
     this.energy = 0;
     this.skillsUsedCount = 0;
     this.upgradeUsedCount = 0;
-    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT };
-    this.activeSkillMode = null; // null | 'pop' | 'upgrade'
+    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT, undo: WORLD.UNDO_TOTAL_LIMIT };
+    this.activeSkillMode = null; // null | 'pop' | 'upgrade'（撤回是即点即用，不进瞄准）
     this.hoveredBallId = null;
 
     this.screenKick = 0;
@@ -108,9 +123,44 @@ class PunpunMergeGame {
     safeSet(STORAGE_KEYS.UNLOCKED, JSON.stringify([...this.unlockedSet]));
   }
 
+  loadStats() {
+    try {
+      return cleanStats(JSON.parse(safeGet(STORAGE_KEYS.STATS, 'null')));
+    } catch (_) {
+      return freshStats();
+    }
+  }
+
+  saveStats() {
+    safeSet(STORAGE_KEYS.STATS, JSON.stringify(this.stats));
+  }
+
+  // 每日挑战的最高分只算当天的
+  loadBest(mode) {
+    const raw = safeGet(bestKey(mode), '0');
+    if (mode !== 'daily') return parseInt(raw, 10) || 0;
+    const [day, score] = raw.split('|');
+    return day === this.today ? parseInt(score, 10) || 0 : 0;
+  }
+
+  saveBest() {
+    safeSet(bestKey(this.mode), this.mode === 'daily' ? `${this.today}|${this.bestScore}` : String(this.bestScore));
+  }
+
+  checkAchievements() {
+    const got = claim(this.stats, { best: Math.max(this.score, this.bestScore), emperors: this.emperorCount });
+    got.forEach((a, i) => {
+      sound.playPowerupGift();
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 70 + i * 24, `🏅 成就：${a.name}`, '#FFE082', 18);
+    });
+    if (got.length) this.saveStats();
+  }
+
   rollSpawnTier() {
     const total = SPAWN_WEIGHTS.reduce((acc, item) => acc + item.weight, 0);
-    let r = Math.random() * total;
+    const roll = this.mode === 'daily' ? seededAt(this.today, this.rollIndex) : Math.random();
+    this.rollIndex++;
+    let r = roll * total;
     for (const item of SPAWN_WEIGHTS) {
       r -= item.weight;
       if (r <= 0) return item.tierIndex;
@@ -134,6 +184,12 @@ class PunpunMergeGame {
     this.floatingTexts = [];
 
     this.score = 0;
+    this.today = dayKey();
+    this.bestScore = this.loadBest(this.mode);
+    this.rollIndex = 0;
+    this.timeLeft = MODES[this.mode].limit || 0;
+    this.undoState = null;
+    this.keysDown.clear();
     this.currentTier = this.rollSpawnTier();
     this.nextTier = this.rollSpawnTier();
     this.maxSessionTier = Math.max(this.currentTier, this.nextTier);
@@ -145,13 +201,13 @@ class PunpunMergeGame {
     this.energy = 0;
     this.skillsUsedCount = 0;
     this.upgradeUsedCount = 0;
-    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT };
+    this.skills = { pop: 1, upgrade: WORLD.UPGRADE_TOTAL_LIMIT, undo: WORLD.UNDO_TOTAL_LIMIT };
     this.activeSkillMode = null;
     this.hoveredBallId = null;
     this.gameOver = false;
     this.celebratedThisRun = false;
 
-    safeRemove(STORAGE_KEYS.SESSION);
+    safeRemove(sessionKey(this.mode));
     this.hideAllModals();
     this.syncAllUI();
   }
@@ -164,10 +220,18 @@ class PunpunMergeGame {
 
   saveSession() {
     if (this.gameOver) {
-      safeRemove(STORAGE_KEYS.SESSION);
+      safeRemove(sessionKey(this.mode));
+      return;
+    }
+    // 空罐子没什么可存的：切到别的玩法看一眼再回来，不该留下一局空档
+    if (this.balls.length === 0) {
+      safeRemove(sessionKey(this.mode));
       return;
     }
     const payload = {
+      day: this.today,
+      rollIndex: this.rollIndex,
+      timeLeft: Math.round(this.timeLeft * 10) / 10,
       score: this.score,
       currentTier: this.currentTier,
       nextTier: this.nextTier,
@@ -184,20 +248,25 @@ class PunpunMergeGame {
         a: Math.round(b.angle * 100) / 100,
       })),
     };
-    safeSet(STORAGE_KEYS.SESSION, JSON.stringify(payload));
+    safeSet(sessionKey(this.mode), JSON.stringify(payload));
   }
 
   restoreSession() {
     try {
-      const raw = safeGet(STORAGE_KEYS.SESSION, '');
+      const raw = safeGet(sessionKey(this.mode), '');
       if (!raw) return false;
       const data = JSON.parse(raw);
       if (!data || !Array.isArray(data.balls) || data.balls.length === 0) return false;
+      if (this.mode === 'daily' && data.day !== this.today) return false;
 
       this.score = Number(data.score) || 0;
-      this.currentTier = Number(data.currentTier) || 0;
-      this.nextTier = Number(data.nextTier) || 0;
-      this.maxSessionTier = Number(data.maxSessionTier) || 0;
+      const tierOf = (v) => Math.max(0, Math.min(TIERS.length - 1, Math.floor(Number(v) || 0)));
+      this.currentTier = tierOf(data.currentTier);
+      this.nextTier = tierOf(data.nextTier);
+      this.maxSessionTier = tierOf(data.maxSessionTier);
+      this.rollIndex = Math.max(0, Math.floor(Number(data.rollIndex) || 0));
+      const limit = MODES[this.mode].limit || 0;
+      this.timeLeft = limit ? Math.max(1, Math.min(limit, Number(data.timeLeft) || limit)) : 0;
       this.skillsUsedCount = Math.max(0, Math.floor(Number(data.skillsUsedCount) || 0));
       this.upgradeUsedCount = Math.max(
         0,
@@ -213,9 +282,10 @@ class PunpunMergeGame {
         this.skills = {
           pop: Math.min(WORLD.MAX_SKILL_STACK, Math.max(0, Number(data.skills.pop) || 0)),
           upgrade: Math.min(maxUpgradeLeft, Math.max(0, rawUpgrade)),
+          undo: Math.min(WORLD.UNDO_TOTAL_LIMIT, Math.max(0, Number(data.skills.undo ?? WORLD.UNDO_TOTAL_LIMIT) || 0)),
         };
       } else {
-        this.skills = { pop: 1, upgrade: maxUpgradeLeft };
+        this.skills = { pop: 1, upgrade: maxUpgradeLeft, undo: WORLD.UNDO_TOTAL_LIMIT };
       }
 
       const curMax = this.getCurrentEnergyMax();
@@ -265,6 +335,17 @@ class PunpunMergeGame {
         sound.playClick();
         this.openDexModal();
       });
+    });
+
+    document.querySelectorAll('.js-btn-mode').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.openModeModal();
+      });
+    });
+    document.getElementById('closeModeBtn').addEventListener('click', () => {
+      sound.playClick();
+      document.getElementById('modeModal').hidden = true;
     });
 
     document.querySelectorAll('.js-btn-restart').forEach((btn) => {
@@ -324,7 +405,7 @@ class PunpunMergeGame {
     }
 
     // 点击遮罩关闭弹窗
-    ['dexModal', 'restartModal', 'celebModal', 'postcardModal'].forEach((id) => {
+    MODAL_IDS.filter((id) => id !== 'resultModal').forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('click', (e) => {
@@ -346,6 +427,13 @@ class PunpunMergeGame {
       this.syncNextPreview();
     };
     window.addEventListener('resize', onViewportResize);
+    // 切到后台或关页面时立刻存档，别等下一次定时存档
+    window.addEventListener('pagehide', () => this.saveSession());
+    document.addEventListener('visibilitychange', () => {
+      this.keysDown.clear();
+      if (document.hidden) this.saveSession();
+    });
+    window.addEventListener('blur', () => this.keysDown.clear());
     if (typeof ResizeObserver !== 'undefined' && this.renderer.stageCol) {
       new ResizeObserver(() => this.renderer.fitStage()).observe(this.renderer.stageCol);
     }
@@ -353,7 +441,7 @@ class PunpunMergeGame {
   }
 
   hideAllModals() {
-    ['dexModal', 'resultModal', 'restartModal', 'celebModal', 'postcardModal'].forEach((id) => {
+    MODAL_IDS.forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     });
@@ -377,7 +465,7 @@ class PunpunMergeGame {
   syncScores() {
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
-      safeSet(STORAGE_KEYS.BEST, String(this.bestScore));
+      this.saveBest();
     }
     document.querySelectorAll('.js-score').forEach((el) => {
       el.textContent = this.score.toLocaleString();
@@ -388,6 +476,69 @@ class PunpunMergeGame {
     document.querySelectorAll('.js-emperor-count').forEach((el) => {
       el.textContent = String(this.emperorCount);
     });
+  }
+
+  openModeModal() {
+    this.saveSession();
+    const list = document.getElementById('modeList');
+    list.innerHTML = '';
+    Object.values(MODES).forEach((m) => {
+      const on = m.id === this.mode;
+      const best = on ? this.bestScore : this.loadBest(m.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mode-card${on ? ' is-current' : ''}`;
+      btn.dataset.mode = m.id;
+      btn.setAttribute('aria-pressed', String(on));
+      btn.innerHTML = `
+        <span class="mode-ico">${m.icon}</span>
+        <span class="mode-copy"><strong>${m.name}</strong><small>${m.desc}</small></span>
+        <span class="mode-best"><small>${m.id === 'daily' ? '今日最高' : '最高'}</small><b>${best.toLocaleString()}</b></span>
+      `;
+      btn.addEventListener('click', () => this.switchMode(m.id));
+      list.appendChild(btn);
+    });
+    document.getElementById('modeModal').hidden = false;
+  }
+
+  // 换玩法：手上这局先存好，换回来能接着玩
+  switchMode(mode) {
+    if (!Object.hasOwn(MODES, mode)) return;
+    sound.playClick();
+    if (mode === this.mode) {
+      document.getElementById('modeModal').hidden = true;
+      return;
+    }
+    this.saveSession();
+    this.mode = mode;
+    safeSet(STORAGE_KEYS.MODE, mode);
+    const had = safeGet(sessionKey(mode), '');
+    this.startNewGame(false);
+    if (had) {
+      // 开新局会清掉存档，所以先留一份再放回去
+      safeSet(sessionKey(mode), had);
+      if (this.restoreSession()) this.syncAllUI();
+      else safeRemove(sessionKey(mode));
+    }
+    this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, `${MODES[mode].icon} ${MODES[mode].name}`, '#FFE082', 20);
+  }
+
+  syncMode() {
+    const m = MODES[this.mode];
+    document.querySelectorAll('.js-mode-name').forEach((el) => {
+      el.textContent = `${m.icon} ${m.name}`;
+    });
+    this.syncTimer();
+  }
+
+  syncTimer() {
+    const badge = document.getElementById('timeBadge');
+    const limited = Boolean(MODES[this.mode].limit);
+    badge.hidden = !limited;
+    if (!limited) return;
+    const text = `⏱️ ${clockText(this.timeLeft)}`;
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.classList.toggle('is-low', this.timeLeft <= 20);
   }
 
   syncNextPreview() {
@@ -430,7 +581,9 @@ class PunpunMergeGame {
       const count = this.skills[id] || 0;
       const badge = btn.querySelector('.skill-count');
       if (badge) {
-        if (id === 'upgrade') {
+        if (id === 'undo') {
+          badge.textContent = count > 0 ? `${count}/${WORLD.UNDO_TOTAL_LIMIT}` : '已用完';
+        } else if (id === 'upgrade') {
           badge.textContent = count > 0 ? `${count}/${WORLD.UPGRADE_TOTAL_LIMIT}` : '已用完';
           badge.classList.toggle('is-max', false);
         } else {
@@ -512,10 +665,28 @@ class PunpunMergeGame {
       grid.appendChild(card);
     });
 
+    const extra = { best: Math.max(this.score, this.loadBest('classic')), emperors: this.emperorCount };
+    const wall = document.getElementById('achieveGrid');
+    wall.innerHTML = ACHIEVEMENTS.map((a) => {
+      const got = this.stats.earned.includes(a.id);
+      const now = got ? a.goal : Math.min(a.goal, a.value(this.stats, extra));
+      return `
+        <div class="achieve-item${got ? ' got' : ''}">
+          <span class="achieve-ico">${got ? a.icon : '🔒'}</span>
+          <span class="achieve-copy"><strong>${a.name}</strong><small>${a.text}</small>
+            <i class="achieve-bar"><i style="width:${Math.round((now / a.goal) * 100)}%"></i></i></span>
+          <small class="achieve-num">${now}/${a.goal}</small>
+        </div>`;
+    }).join('');
+    document.getElementById('achieveCount').textContent = `${this.stats.earned.length}/${ACHIEVEMENTS.length}`;
+    document.getElementById('lifeStats').textContent =
+      `一共玩了 ${this.stats.games} 局，投了 ${this.stats.drops} 颗，合成 ${this.stats.merges} 次，最长 ${this.stats.maxCombo} 连击。`;
+
     document.getElementById('dexModal').hidden = false;
   }
 
   syncAllUI() {
+    this.syncMode();
     this.syncSoundBtns();
     this.syncFpsBtns();
     this.syncScores();
@@ -605,8 +776,10 @@ class PunpunMergeGame {
     window.addEventListener('keydown', (e) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
 
-      if (e.key === 'Escape' && this.activeSkillMode) {
-        this.setSkillMode(null);
+      if (e.key === 'Escape') {
+        const open = MODAL_IDS.map((id) => document.getElementById(id)).find((el) => el && !el.hidden && el.id !== 'resultModal');
+        if (open) open.hidden = true;
+        else if (this.activeSkillMode) this.setSkillMode(null);
         return;
       }
 
@@ -621,6 +794,8 @@ class PunpunMergeGame {
         if (!this.anyModalOpen()) this.activateSkill('pop');
       } else if (e.key === '2') {
         if (!this.anyModalOpen()) this.activateSkill('upgrade');
+      } else if (e.key === '3') {
+        if (!this.anyModalOpen()) this.activateSkill('undo');
       }
     });
 
@@ -630,7 +805,7 @@ class PunpunMergeGame {
   }
 
   anyModalOpen() {
-    return ['dexModal', 'resultModal', 'restartModal', 'celebModal', 'postcardModal'].some((id) => {
+    return MODAL_IDS.some((id) => {
       const el = document.getElementById(id);
       return el && !el.hidden;
     });
@@ -639,6 +814,7 @@ class PunpunMergeGame {
   dropCurrentBall() {
     if (this.gameOver || this.dropCooldown > 0) return;
 
+    this.undoState = this.snapshot();
     const tierIdx = this.currentTier;
     // 添加微小水平随机扰动，配合干脆下落初速防止垂直死点堆叠
     const jitter = (Math.random() - 0.5) * 1.4;
@@ -647,6 +823,8 @@ class PunpunMergeGame {
     this.balls.push(ball);
 
     sound.playDrop(tierIdx);
+    this.stats.drops++;
+    this.countDaily();
 
     this.unlockTier(tierIdx, false);
     this.currentTier = this.nextTier;
@@ -658,6 +836,62 @@ class PunpunMergeGame {
     this.saveSession();
   }
 
+  // 每日挑战：同一天只记一次“来过”
+  countDaily() {
+    if (this.mode !== 'daily' || this.stats.lastDaily === this.today) return;
+    this.stats.lastDaily = this.today;
+    this.stats.dailyDays++;
+    this.checkAchievements();
+    this.saveStats();
+  }
+
+  // 投放前拍一张快照，撤回就是回到这一刻
+  snapshot() {
+    return {
+      balls: this.balls.map((b) => ({ ...b })),
+      score: this.score,
+      bestScore: this.bestScore,
+      emperorCount: this.emperorCount,
+      celebratedThisRun: this.celebratedThisRun,
+      currentTier: this.currentTier,
+      nextTier: this.nextTier,
+      maxSessionTier: this.maxSessionTier,
+      rollIndex: this.rollIndex,
+      energy: this.energy,
+      pop: this.skills.pop,
+      aimX: this.aimX,
+    };
+  }
+
+  undoLastDrop() {
+    const u = this.undoState;
+    if (!u) {
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '还没有可以撤回的一步', '#FFF4CE', 15);
+      sound.playClick();
+      return false;
+    }
+    this.undoState = null;
+    this.skills.undo--;
+    this.skills.pop = u.pop;
+    this.balls = u.balls;
+    for (const k of ['score', 'bestScore', 'emperorCount', 'celebratedThisRun', 'currentTier', 'nextTier', 'maxSessionTier', 'rollIndex', 'energy', 'aimX']) this[k] = u[k];
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.dangerTimer = 0;
+    this.dropCooldown = WORLD.DROP_COOLDOWN;
+    this.stats.undos++;
+    this.saveBest();
+    safeSet(STORAGE_KEYS.EMPERORS, String(this.emperorCount));
+    sound.playSkill('undo');
+    this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '⏪ 退回上一步', '#A8F0C6', 20);
+    this.updateComboBadge();
+    this.syncScores();
+    this.syncNextPreview();
+    this.syncEnergyAndSkills();
+    this.saveSession();
+    return true;
+  }
+
   // ============ 两大策略救场道具（猫爪充能翻倍补充 · 进化棒整局仅 3 次用完不刷新） ============
   setSkillMode(mode) {
     this.activeSkillMode = mode;
@@ -667,11 +901,13 @@ class PunpunMergeGame {
 
   activateSkill(skillId) {
     if (this.gameOver) return;
-    if (skillId !== 'pop' && skillId !== 'upgrade') return;
+    if (!Object.hasOwn(this.skills, skillId)) return;
     const count = this.skills[skillId] || 0;
     if (count <= 0) {
       const tip =
-        skillId === 'upgrade'
+        skillId === 'undo'
+          ? '这一局的撤回已经用掉了'
+          : skillId === 'upgrade'
           ? '进化棒整局限定 3 次已用完，不再刷新喵~'
           : `攒满 ${this.getCurrentEnergyMax()} 猫薄荷能量可获新猫爪喵~`;
       this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, tip, '#FFF4CE', 14);
@@ -680,6 +916,11 @@ class PunpunMergeGame {
     }
 
     if (this.balls.length === 0) return;
+    if (skillId === 'undo') {
+      this.setSkillMode(null);
+      this.undoLastDrop();
+      return;
+    }
     sound.playClick();
     this.setSkillMode(this.activeSkillMode === skillId ? null : skillId);
   }
@@ -687,6 +928,8 @@ class PunpunMergeGame {
   applyTargetedSkillAt(wx, wy) {
     const target = this.findBallAt(wx, wy);
     if (!target) return;
+    // 用过别的道具以后，再撤回会把道具也变回来，所以快照作废
+    if (this.activeSkillMode === 'pop' || target.tierIndex < TIERS.length - 1) this.undoState = null;
 
     if (this.activeSkillMode === 'pop') {
       this.skills.pop = Math.max(0, (this.skills.pop || 0) - 1);
@@ -771,6 +1014,9 @@ class PunpunMergeGame {
       // 连击刷新（多球同消额外叠高连击热度）
       this.combo = this.comboTimer > 0 ? this.combo + 1 + extraCount : 1 + extraCount;
       this.comboTimer = WORLD.COMBO_WINDOW;
+      this.stats.merges++;
+      if (extraCount > 0) this.stats.multi++;
+      this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
 
       if (tierIdx === TIERS.length - 1) {
         // 终极彩蛋：两只或以上 Lv.11 巨无霸胖胖合体飞升清场大礼花！
@@ -889,6 +1135,8 @@ class PunpunMergeGame {
       }
     }
 
+    if (this.mode === 'rush') this.stats.rushBest = Math.max(this.stats.rushBest, this.score);
+    this.checkAchievements();
     this.syncScores();
     this.syncEnergyAndSkills();
     this.updateComboBadge();
@@ -1029,7 +1277,10 @@ class PunpunMergeGame {
     const dt = Math.min(0.033, Math.max(0.001, rawDt));
     this.elapsed += dt;
 
-    if (!this.gameOver) {
+    // 看图鉴、换玩法、确认重开的时候罐子要停住，不然回来就输了
+    if (!this.gameOver && this.anyModalOpen()) {
+      this.updateEffects(dt);
+    } else if (!this.gameOver) {
       this.update(dt);
     } else {
       this.updateEffects(dt);
@@ -1069,6 +1320,15 @@ class PunpunMergeGame {
     } else {
       this.shakeOffset.x = 0;
       this.shakeOffset.y = 0;
+    }
+
+    if (MODES[this.mode].limit && this.timeLeft > 0) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      this.syncTimer();
+      if (this.timeLeft === 0) {
+        this.triggerGameOver('time');
+        return;
+      }
     }
 
     // 物理步进
@@ -1154,14 +1414,20 @@ class PunpunMergeGame {
     }
   }
 
-  triggerGameOver() {
+  triggerGameOver(why = 'full') {
     this.gameOver = true;
+    this.undoState = null;
+    this.stats.games++;
+    this.saveStats();
     this.setSkillMode(null);
     sound.playGameOver();
 
     const isNewBest = this.score >= this.bestScore && this.score > 0;
     this.syncScores();
-    safeRemove(STORAGE_KEYS.SESSION);
+    safeRemove(sessionKey(this.mode));
+    document.getElementById('resultTitle').textContent = why === 'time' ? '三分钟到，收工！' : '罐子装满猫猫啦！';
+    document.getElementById('resultMode').textContent = `${MODES[this.mode].icon} ${MODES[this.mode].name}${this.mode === 'daily' ? ` · ${this.today}` : ''}`;
+    document.getElementById('finalBestLabel').textContent = this.mode === 'daily' ? '今日最高' : '历史最高';
 
     const maxTier = TIERS[this.maxSessionTier] || TIERS[0];
     document.getElementById('newRecordBadge').hidden = !isNewBest;
@@ -1217,7 +1483,7 @@ class PunpunMergeGame {
     g.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
     g.fillText('🐾 PUNPUNMAAU ARCADE POSTCARD // 合成大胖胖', 52, 64);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey(); // 用本地日期，凌晨玩也不会写成前一天
     g.fillStyle = '#5F675B';
     g.textAlign = 'right';
     g.fillText(`DATE: ${today}`, 658, 64);
@@ -1259,7 +1525,7 @@ class PunpunMergeGame {
 
     g.fillStyle = '#5F675B';
     g.font = '700 15px "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif';
-    g.fillText(`历史最高纪录：${this.bestScore.toLocaleString()} 分`, 310, 246);
+    g.fillText(`${MODES[this.mode].name}${this.mode === 'daily' ? '今日最高' : '最高纪录'}：${this.bestScore.toLocaleString()} 分`, 310, 246);
     g.fillText(`累计合成胖胖猫皇：${this.emperorCount} 只`, 310, 276);
 
     // 红色旋转方印章

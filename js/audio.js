@@ -381,6 +381,22 @@ class SoundEngine {
         osc.connect(gain).connect(out);
         osc.start(t);
         osc.stop(t + 0.18);
+      } else if (type === 'undo') {
+        // 倒着往下滑的三个音，像把带子倒回去
+        [880, 659.25, 493.88].forEach((freq, idx) => {
+          const s = t + idx * 0.06;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, s);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.8, s + 0.1);
+          gain.gain.setValueAtTime(0.001, s);
+          gain.gain.linearRampToValueAtTime(0.4, s + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.002, s + 0.13);
+          osc.connect(gain).connect(out);
+          osc.start(s);
+          osc.stop(s + 0.14);
+        });
       } else if (type === 'upgrade') {
         [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
           const s = t + idx * 0.05;

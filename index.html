@@ -12,12 +12,13 @@
   <meta property="og:description" content="从一颗芝士冻干合出巨无霸胖胖本尊！支持手机触屏与电脑键鼠，点开即玩。" />
   <meta property="og:image" content="https://merge.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
-  <link rel="modulepreload" href="./js/main.js?v=9" />
-  <link rel="modulepreload" href="./js/config.js?v=9" />
-  <link rel="modulepreload" href="./js/audio.js?v=9" />
-  <link rel="modulepreload" href="./js/physics.js?v=9" />
-  <link rel="modulepreload" href="./js/renderer.js?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="modulepreload" href="./js/main.js?v=10" />
+  <link rel="modulepreload" href="./js/config.js?v=10" />
+  <link rel="modulepreload" href="./js/modes.js?v=10" />
+  <link rel="modulepreload" href="./js/audio.js?v=10" />
+  <link rel="modulepreload" href="./js/physics.js?v=10" />
+  <link rel="modulepreload" href="./js/renderer.js?v=10" />
 </head>
 <body>
   <div class="app-shell">
@@ -25,7 +26,7 @@
     <header class="mobile-topbar">
       <div class="m-brand-score">
         <div class="m-title-row">
-          <span class="stamp-tag">🐾 胖胖工坊</span>
+          <button type="button" class="stamp-tag mode-switch js-btn-mode" aria-label="换玩法"><span class="js-mode-name">🐾 经典</span> ▾</button>
           <h1 class="m-title">合成大胖胖</h1>
         </div>
         <div class="m-scores">
@@ -34,7 +35,7 @@
             <strong class="val js-score">0</strong>
           </div>
           <div class="m-score-pill">
-            <span class="lbl">最高</span>
+            <span class="lbl" title="最高分">🏆</span>
             <strong class="val js-best">0</strong>
           </div>
         </div>
@@ -46,7 +47,6 @@
           <img class="next-mini-img js-next-icon" alt="下一个" />
         </div>
         <div class="m-icon-btns">
-          <button type="button" class="icon-btn js-btn-fps" aria-label="帧率档位" title="切换 120帧极速高刷 / 60帧省电模式">120帧</button>
           <button type="button" class="icon-btn js-btn-dex" aria-label="胖胖图鉴" title="胖胖图鉴与真猫彩蛋">📖</button>
           <button type="button" class="icon-btn js-btn-sound" aria-label="音效开关" title="音效开关">🔊</button>
           <button type="button" class="icon-btn js-btn-restart" aria-label="重新开始" title="重新开始">↻</button>
@@ -88,7 +88,7 @@
           <ul>
             <li><strong>鼠标 / 触屏</strong>：滑动瞄准落点，松手或点击投放</li>
             <li><strong>键盘党</strong>：<kbd>←</kbd><kbd>→</kbd> 或 <kbd>A</kbd><kbd>D</kbd> 瞄准，<kbd>空格</kbd> 掉落</li>
-            <li><strong>快捷道具</strong>：数字键 <kbd>1</kbd> 拍一爪、<kbd>2</kbd> 进化棒</li>
+            <li><strong>快捷道具</strong>：数字键 <kbd>1</kbd> 拍一爪、<kbd>2</kbd> 进化棒、<kbd>3</kbd> 撤回</li>
           </ul>
         </div>
       </aside>
@@ -110,6 +110,7 @@
 
           <!-- 连击狂热角标 -->
           <div id="comboBadge" class="combo-pill" hidden>🔥 COMBO x2</div>
+          <div id="timeBadge" class="time-pill" hidden>⏱️ 3:00</div>
 
           <canvas id="gameCanvas" width="420" height="620"></canvas>
         </div>
@@ -127,6 +128,8 @@
               <button type="button" class="icon-btn js-btn-restart" title="重新开始">↻</button>
             </div>
           </div>
+
+          <button type="button" class="desk-mode-btn js-btn-mode"><span class="js-mode-name">🐾 经典</span><span>换玩法 ▾</span></button>
 
           <div class="big-score-box">
             <span class="score-caption">当前得分</span>
@@ -186,6 +189,15 @@
               </span>
               <span class="skill-count">3/3</span>
             </button>
+
+            <button type="button" class="skill-card-btn" data-skill="undo">
+              <span class="sk-emoji">⏪</span>
+              <span class="sk-info">
+                <strong>撤回一步 <kbd>3</kbd></strong>
+                <small>回到上一次投放之前 · 每局 1 次</small>
+              </span>
+              <span class="skill-count">1/1</span>
+            </button>
           </div>
         </div>
       </aside>
@@ -209,8 +221,13 @@
         </button>
         <button type="button" class="m-skill-pill" data-skill="upgrade">
           <span class="m-sk-icon">🪄</span>
-          <span class="m-sk-name">进化棒(限3)</span>
+          <span class="m-sk-name">进化棒</span>
           <span class="skill-count">3/3</span>
+        </button>
+        <button type="button" class="m-skill-pill" data-skill="undo">
+          <span class="m-sk-icon">⏪</span>
+          <span class="m-sk-name">撤回</span>
+          <span class="skill-count">1/1</span>
         </button>
       </div>
     </footer>
@@ -240,6 +257,10 @@
         </div>
 
         <div id="dexGrid" class="dex-grid"></div>
+
+        <h3 class="achieve-head">🏅 小成就 <span id="achieveCount">0/10</span></h3>
+        <p id="lifeStats" class="life-stats"></p>
+        <div id="achieveGrid" class="achieve-grid"></div>
       </div>
     </div>
   </div>
@@ -265,8 +286,8 @@
   <div id="resultModal" class="modal-backdrop" hidden>
     <div class="modal-dialog result-dialog" role="dialog" aria-modal="true">
       <div id="newRecordBadge" class="record-ribbon" hidden>🎉 新纪录达成！</div>
-      <h2>罐子装满猫猫啦！</h2>
-      <p class="result-sub">今日份撸猫解压结算单</p>
+      <h2 id="resultTitle">罐子装满猫猫啦！</h2>
+      <p id="resultMode" class="result-sub">🐾 经典</p>
 
       <div class="result-hero-box">
         <img id="finalMaxIcon" src="" alt="本局最高合成" />
@@ -282,7 +303,7 @@
           <strong id="finalScore">0</strong>
         </div>
         <div class="res-stat">
-          <span>历史最高</span>
+          <span id="finalBestLabel">历史最高</span>
           <strong id="finalBest">0</strong>
         </div>
       </div>
@@ -318,6 +339,19 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=9"></script>
+  <!-- ============ 弹窗 6：换玩法 ============ -->
+  <div id="modeModal" class="modal-backdrop" hidden>
+    <div class="modal-dialog mode-dialog" role="dialog" aria-modal="true" aria-labelledby="modeTitle">
+      <div class="modal-head">
+        <h2 id="modeTitle">换个玩法</h2>
+        <button id="closeModeBtn" type="button" class="close-x-btn" aria-label="关闭">✕</button>
+      </div>
+      <div id="modeList" class="mode-list"></div>
+      <p class="mode-note">手上这局会替你存好，换回来接着玩。</p>
+      <button type="button" class="icon-btn mode-fps js-btn-fps" title="切换 120帧极速高刷 / 60帧省电模式">⚡ 120帧</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=10"></script>
 </body>
 </html>

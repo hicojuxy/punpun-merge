@@ -367,6 +367,7 @@ kbd {
 
 .floating-banner[hidden],
 .combo-pill[hidden],
+.time-pill[hidden],
 .modal-backdrop[hidden],
 .record-ribbon[hidden] {
   display: none !important;
@@ -857,8 +858,8 @@ kbd {
 
   .m-skills-dock {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .m-skill-pill {
@@ -1278,5 +1279,238 @@ kbd {
   }
   .dex-grid {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ============ 玩法切换、倒计时与成就 ============ */
+.mode-switch {
+  border: 0;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.desk-mode-btn {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--forest);
+  color: #fff6d6;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  padding: 7px 11px;
+  margin: 8px 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.time-pill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  background: #fffdf7;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 2px 2px 0 var(--ink);
+  pointer-events: none;
+}
+
+.time-pill.is-low {
+  background: #c94038;
+  color: #fff;
+}
+
+.mode-dialog {
+  max-width: 420px;
+}
+
+.mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mode-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 62px;
+  text-align: left;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.mode-card.is-current {
+  background: #ffe0b2;
+}
+
+.mode-ico {
+  font-size: 24px;
+}
+
+.mode-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.mode-copy strong,
+.mode-copy small,
+.mode-best small,
+.mode-best b {
+  display: block;
+}
+
+.mode-copy small,
+.mode-best small,
+.mode-note,
+.life-stats {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.mode-best {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mode-note {
+  margin: 12px 0 0;
+}
+
+.achieve-head {
+  margin: 18px 0 2px;
+  font-size: 15px;
+}
+
+.life-stats {
+  margin: 0 0 9px;
+}
+
+.achieve-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.achieve-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #f3ede0;
+  border: 1.5px solid rgba(30, 42, 36, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.achieve-item.got {
+  background: #fff3cf;
+  border-color: var(--ink);
+}
+
+.achieve-ico {
+  font-size: 19px;
+}
+
+.achieve-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.achieve-copy strong,
+.achieve-copy small {
+  display: block;
+}
+
+.achieve-copy strong {
+  font-size: 13px;
+}
+
+.achieve-copy small,
+.achieve-num {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.achieve-bar {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 9px;
+  background: rgba(30, 42, 36, 0.14);
+  overflow: hidden;
+}
+
+.achieve-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+
+@media (max-width: 520px) {
+  .achieve-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 矮屏笔记本：右栏多了玩法和撤回两行，收紧一点才放得下 */
+@media (min-width: 861px) and (max-height: 740px) {
+  .side-panel {
+    gap: 9px;
+  }
+  .side-panel .workshop-card {
+    padding: 9px 13px;
+  }
+  .skill-card-btn {
+    padding: 5px 10px;
+  }
+  .desktop-skills-list {
+    gap: 6px;
+  }
+  .controls-hint-card {
+    display: none;
+  }
+}
+
+/* 手机顶栏：玩法名占了标题的位置，窄屏只留玩法名，分数不折行 */
+.mode-fps {
+  margin-top: 10px;
+}
+
+@media (max-width: 860px) {
+  .m-score-pill {
+    white-space: nowrap;
+    padding: 2px 6px;
+  }
+  .m-brand-score {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 440px) {
+  .m-title {
+    display: none;
+  }
+  .m-score-pill .val {
+    font-size: 13px;
+  }
+  .m-scores {
+    gap: 4px;
+  }
+}
+
+@media (min-width: 861px) {
+  .mode-fps {
+    display: none;
   }
 }
