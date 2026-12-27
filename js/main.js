@@ -1,10 +1,10 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=10';
-import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from './modes.js?v=10';
-import { sound } from './audio.js?v=10';
-import { createBall, stepPhysics } from './physics.js?v=10';
-import { Renderer, roundRectPath } from './renderer.js?v=10';
+import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=11';
+import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from './modes.js?v=11';
+import { sound } from './audio.js?v=11';
+import { createBall, stepPhysics } from './physics.js?v=11';
+import { Renderer, roundRectPath } from './renderer.js?v=11';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -1257,11 +1257,11 @@ class PunpunMergeGame {
   loop(now) {
     requestAnimationFrame((t) => this.loop(t));
 
-    // 当选择 60帧 省电模式（或在 >140Hz 超高刷显示器上跑 120帧 模式）时，精确相位对齐目标帧间隔
-    const minInterval = this.targetFps === 60 ? 1000 / 61.5 : 1000 / 124;
+    // 宽松容差对齐目标刷新率，彻底避免手机 60Hz/90Hz/120Hz WebView 因 VSync 抖动 (±1ms) 误丢帧卡顿
+    const minInterval = this.targetFps === 60 ? 1000 / 68 : 1000 / 138;
     const sincePaced = now - this.lastPacedTime;
     if (sincePaced < minInterval) return;
-    this.lastPacedTime = now - (sincePaced % minInterval);
+    this.lastPacedTime = now;
 
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;

@@ -1,7 +1,7 @@
 // 胖胖果冻罐 — 8 子步高精度果冻物理、纯滚动库仑摩擦与多点支撑稳态休眠求解器
 // 兼顾：单球斜坡顺滑滚落不粘滞 + 双球凹槽/墙角啮合迅速刹停零晃动 + 三球及以上同级同时接触全消
 
-import { TIERS, WORLD } from './config.js?v=10';
+import { TIERS, WORLD } from './config.js?v=11';
 
 let nextBallId = 1;
 
@@ -67,7 +67,8 @@ export function stepPhysics(game, dt) {
   const leftWall = WORLD.WALL_PAD;
   const rightWall = WORLD.WIDTH - WORLD.WALL_PAD;
   const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
-  const mergePad = WORLD.MERGE_PAD ?? 2.6;
+  const mergePad = WORLD.MERGE_PAD ?? 2.8;
+  const collScale = WORLD.COLLISION_SCALE ?? 0.985;
   const simultaneousPad = 5.2;
 
   // 收集本帧内所有同时接触的同级球无向图边，本帧结束按连通分量一次性整组消除合成
@@ -170,17 +171,18 @@ export function stepPhysics(game, dt) {
 
         let dx = b.x - a.x;
         let dy = b.y - a.y;
-        const minDist = a.radius + b.radius;
+        const rawSumR = a.radius + b.radius;
         const distSq = dx * dx + dy * dy;
 
         if (a.tierIndex === b.tierIndex) {
-          const mergeDist = minDist + mergePad;
+          const mergeDist = rawSumR + mergePad;
           if (distSq <= mergeDist * mergeDist) {
             linkSameTier(a, b);
           }
           continue;
         }
 
+        const minDist = rawSumR * collScale;
         if (distSq >= minDist * minDist) continue;
 
         let dist = Math.sqrt(distSq);
@@ -332,7 +334,7 @@ export function stepPhysics(game, dt) {
         if (b.merging || a.tierIndex === b.tierIndex) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const minDist = a.radius + b.radius;
+        const minDist = (a.radius + b.radius) * collScale;
         const dSq = dx * dx + dy * dy;
         if (dSq > 0.0001 && dSq < minDist * minDist) {
           const d = Math.sqrt(dSq);

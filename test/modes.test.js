@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from '../js/modes.js';
+import { TIERS, WORLD } from '../js/config.js';
 
 test('每日挑战：同一天顺序固定，换一天就变，数值均匀', () => {
   const a = Array.from({ length: 200 }, (_, i) => seededAt('2026-12-26', i));
@@ -29,4 +30,21 @@ test('成就只发一次，坏掉的存档能修好', () => {
   assert.deepEqual([fixed.merges, fixed.drops, fixed.earned, fixed.lastDaily], [0, 0, ['merge100'], '']);
   assert.deepEqual(cleanStats(null), freshStats());
   assert.equal(MODES.rush.limit, 180);
+});
+
+test('11 阶球体尺寸与容器比例：双 10 级可并排落底，11 级本尊不卡侧道且水位宽裕', () => {
+  const innerW = WORLD.WIDTH - WORLD.WALL_PAD * 2;
+  const safeH = WORLD.HEIGHT - WORLD.FLOOR_PAD - WORLD.DANGER_Y;
+  for (let i = 1; i < TIERS.length; i++) {
+    assert.ok(TIERS[i].radius > TIERS[i - 1].radius, `Lv.${i + 1} 半径应大于 Lv.${i}`);
+  }
+  const lv9 = TIERS[8];
+  const lv10 = TIERS[9];
+  const lv11 = TIERS[10];
+  // 两颗 Lv.10 酷胖哥可并排躺在罐底相碰合出大胖胖
+  assert.ok(lv10.radius * 4 < innerW, '两颗 Lv.10 直径之和应小于罐子内宽');
+  // Lv.11 胖胖本尊贴边时，侧面通道足以让 Lv.9 纸箱胖顺滑落底不卡半腰
+  assert.ok(lv11.radius * 2 + lv9.radius * 2 < innerW, 'Lv.11 与 Lv.9 应能并排落底不卡缝');
+  // Lv.11 躺底后上方仍留有超过 54% 的充裕安全高度，不会刚合出就顶到危险水位
+  assert.ok(safeH - lv11.radius * 2 >= safeH * 0.54, 'Lv.11 躺底后上方安全水位应充裕');
 });

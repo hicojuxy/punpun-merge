@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存、次表面透光果冻材质 & 立体水晶玻璃工坊渲染器
 
-import { TIERS, WORLD } from './config.js?v=10';
+import { TIERS, WORLD } from './config.js?v=11';
 
 // 兼容 iOS < 15.4 与各类移动端内置 WebView 的安全圆角矩形路径
 export function roundRectPath(g, x, y, w, h, rad = 8) {
@@ -294,11 +294,11 @@ export class Renderer {
   drawCharacterBase(g, tier, r) {
     const isCat = tier.level >= 5;
 
-    // 1. 猫咪外探双耳（位于球体底层后方，软萌圆润猫耳）
+    // 1. 猫咪外探双耳（紧凑贴合球面轮廓，避免视觉外探过多产生碰撞偏差感）
     if (isCat) {
       const earSpread = 0.62;
-      const earInnerR = r * 0.88;
-      const earTipR = r * 1.19;
+      const earInnerR = r * 0.87;
+      const earTipR = r * 1.14;
       [-1, 1].forEach((side) => {
         const aMid = -Math.PI / 2 + side * earSpread;
         const a1 = aMid - side * 0.28;
@@ -544,13 +544,13 @@ export class Renderer {
     g.strokeStyle = tier.rim;
     g.stroke();
 
-    // 6. 头顶外挂小装饰（Lv.9 迷你快递纸箱帽 / Lv.11 悬浮黄金小鱼皇冠）
+    // 6. 头顶外挂小装饰（紧凑贴合头顶圆弧，减少与上方球体的视觉交叠）
     if (tier.kind === 'cat-box') {
       g.save();
-      g.translate(0, -r * 0.94);
+      g.translate(0, -r * 0.91);
       g.rotate(-0.06);
-      const bw = r * 0.54;
-      const bh = r * 0.26;
+      const bw = r * 0.50;
+      const bh = r * 0.22;
       g.fillStyle = '#D7A876';
       g.strokeStyle = tier.rim;
       g.lineWidth = 2.4;
@@ -568,9 +568,9 @@ export class Renderer {
       g.restore();
     } else if (tier.kind === 'cat-emperor') {
       g.save();
-      g.translate(0, -r * 1.02);
-      const cw = r * 0.46;
-      const ch = r * 0.26;
+      g.translate(0, -r * 0.97);
+      const cw = r * 0.42;
+      const ch = r * 0.22;
       g.beginPath();
       g.moveTo(-cw / 2, ch / 2);
       g.lineTo(-cw * 0.58, -ch * 0.45);
