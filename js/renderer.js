@@ -37,6 +37,7 @@ export class Renderer {
     this.previewCache = new Map();
     this.bgLayer = null;
     this.fgLayer = null;
+    this.darkMode = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
     // 罐内阳光漂浮绒光微尘
     this.sunMotes = Array.from({ length: 18 }, (_, i) => ({
       x: ((i * 73) % (WORLD.WIDTH - 40)) + 20,
@@ -76,10 +77,18 @@ export class Renderer {
     this.buildStaticLayers();
   }
 
-  // 一次性预烘焙全屏静态背景（暖阳底色、斜射光束、方格网、原木底座）与前景水晶玻璃罩，每帧仅 1 次 drawImage 稳锁 60fps+
+  setDarkMode(dark) {
+    const next = Boolean(dark);
+    if (this.darkMode === next && this.bgLayer) return;
+    this.darkMode = next;
+    this.buildStaticLayers();
+  }
+
+  // 一次性预烘焙全屏静态背景（暖阳/深夜底色、斜射光束、方格网、原木底座）与前景水晶玻璃罩，每帧仅 1 次 drawImage 稳锁 60fps+
   buildStaticLayers() {
     const pw = Math.round(WORLD.WIDTH * this.dpr);
     const ph = Math.round(WORLD.HEIGHT * this.dpr);
+    const dark = this.darkMode;
 
     // 1. 静态背景层
     const bg = document.createElement('canvas');
@@ -89,18 +98,31 @@ export class Renderer {
     bgCtx.scale(this.dpr, this.dpr);
 
     const bgGrad = bgCtx.createLinearGradient(0, 0, WORLD.WIDTH * 0.35, WORLD.HEIGHT);
-    bgGrad.addColorStop(0, '#FFFDF9');
-    bgGrad.addColorStop(0.36, '#FCF6E8');
-    bgGrad.addColorStop(0.85, '#F5EBD6');
-    bgGrad.addColorStop(1, '#EADBC0');
+    if (dark) {
+      bgGrad.addColorStop(0, '#1c2623');
+      bgGrad.addColorStop(0.36, '#17201e');
+      bgGrad.addColorStop(0.85, '#131b19');
+      bgGrad.addColorStop(1, '#101614');
+    } else {
+      bgGrad.addColorStop(0, '#FFFDF9');
+      bgGrad.addColorStop(0.36, '#FCF6E8');
+      bgGrad.addColorStop(0.85, '#F5EBD6');
+      bgGrad.addColorStop(1, '#EADBC0');
+    }
     bgCtx.fillStyle = bgGrad;
     bgCtx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-    // 午后窗棂斜射暖阳丁达尔光束
+    // 午后窗棂斜射暖阳 / 深夜暖台灯丁达尔光束
     const beamGrad = bgCtx.createLinearGradient(0, 0, WORLD.WIDTH * 0.85, WORLD.HEIGHT * 0.78);
-    beamGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
-    beamGrad.addColorStop(0.55, 'rgba(255, 236, 185, 0.12)');
-    beamGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    if (dark) {
+      beamGrad.addColorStop(0, 'rgba(242, 194, 118, 0.085)');
+      beamGrad.addColorStop(0.55, 'rgba(242, 194, 118, 0.026)');
+      beamGrad.addColorStop(1, 'rgba(242, 194, 118, 0)');
+    } else {
+      beamGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
+      beamGrad.addColorStop(0.55, 'rgba(255, 236, 185, 0.12)');
+      beamGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    }
     bgCtx.fillStyle = beamGrad;
     [
       [-30, 115, 195],
@@ -117,7 +139,7 @@ export class Renderer {
     });
 
     // 工坊细方格纸暗纹
-    bgCtx.strokeStyle = 'rgba(30, 42, 36, 0.036)';
+    bgCtx.strokeStyle = dark ? 'rgba(230, 223, 210, 0.036)' : 'rgba(30, 42, 36, 0.036)';
     bgCtx.lineWidth = 1;
     const grid = 28;
     bgCtx.beginPath();
@@ -134,29 +156,35 @@ export class Renderer {
     // 罐底立体双层胡桃原木软垫底座 + 环境光遮蔽阴影
     const floorY = WORLD.HEIGHT - WORLD.FLOOR_PAD;
     const aoGrad = bgCtx.createLinearGradient(0, floorY - 26, 0, floorY);
-    aoGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
-    aoGrad.addColorStop(1, 'rgba(74, 53, 37, 0.09)');
+    aoGrad.addColorStop(0, dark ? 'rgba(0, 0, 0, 0)' : 'rgba(74, 53, 37, 0)');
+    aoGrad.addColorStop(1, dark ? 'rgba(0, 0, 0, 0.28)' : 'rgba(74, 53, 37, 0.09)');
     bgCtx.fillStyle = aoGrad;
     bgCtx.fillRect(0, floorY - 26, WORLD.WIDTH, 26);
 
     const woodGrad = bgCtx.createLinearGradient(0, floorY, 0, WORLD.HEIGHT);
-    woodGrad.addColorStop(0, '#E9D8BE');
-    woodGrad.addColorStop(0.35, '#DEC6A4');
-    woodGrad.addColorStop(1, '#C9AC85');
+    if (dark) {
+      woodGrad.addColorStop(0, '#3e2e21');
+      woodGrad.addColorStop(0.35, '#2f2218');
+      woodGrad.addColorStop(1, '#221810');
+    } else {
+      woodGrad.addColorStop(0, '#E9D8BE');
+      woodGrad.addColorStop(0.35, '#DEC6A4');
+      woodGrad.addColorStop(1, '#C9AC85');
+    }
     bgCtx.fillStyle = woodGrad;
     bgCtx.fillRect(0, floorY, WORLD.WIDTH, WORLD.FLOOR_PAD + 4);
 
     bgCtx.beginPath();
     bgCtx.moveTo(0, floorY + 1);
     bgCtx.lineTo(WORLD.WIDTH, floorY + 1);
-    bgCtx.strokeStyle = 'rgba(255, 252, 242, 0.72)';
+    bgCtx.strokeStyle = dark ? 'rgba(255, 226, 182, 0.22)' : 'rgba(255, 252, 242, 0.72)';
     bgCtx.lineWidth = 2;
     bgCtx.stroke();
 
     bgCtx.beginPath();
     bgCtx.moveTo(0, floorY);
     bgCtx.lineTo(WORLD.WIDTH, floorY);
-    bgCtx.strokeStyle = 'rgba(74, 53, 37, 0.34)';
+    bgCtx.strokeStyle = dark ? 'rgba(8, 10, 9, 0.65)' : 'rgba(74, 53, 37, 0.34)';
     bgCtx.lineWidth = 1.8;
     bgCtx.stroke();
 
@@ -170,23 +198,23 @@ export class Renderer {
     fgCtx.scale(this.dpr, this.dpr);
 
     const leftGlass = fgCtx.createLinearGradient(0, 0, 26, 0);
-    leftGlass.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
-    leftGlass.addColorStop(0.42, 'rgba(255, 255, 255, 0.22)');
+    leftGlass.addColorStop(0, dark ? 'rgba(210, 236, 228, 0.13)' : 'rgba(255, 255, 255, 0.48)');
+    leftGlass.addColorStop(0.42, dark ? 'rgba(210, 236, 228, 0.05)' : 'rgba(255, 255, 255, 0.22)');
     leftGlass.addColorStop(1, 'rgba(255, 255, 255, 0)');
     fgCtx.fillStyle = leftGlass;
     fgCtx.fillRect(2, 10, 24, floorY - 14);
 
-    fgCtx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    fgCtx.fillStyle = dark ? 'rgba(220, 242, 236, 0.22)' : 'rgba(255, 255, 255, 0.68)';
     fgCtx.fillRect(5, WORLD.DANGER_Y - 18, 3.5, floorY - WORLD.DANGER_Y + 6);
 
     const rightGlass = fgCtx.createLinearGradient(WORLD.WIDTH - 22, 0, WORLD.WIDTH, 0);
     rightGlass.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    rightGlass.addColorStop(0.65, 'rgba(255, 250, 236, 0.24)');
-    rightGlass.addColorStop(1, 'rgba(74, 53, 37, 0.08)');
+    rightGlass.addColorStop(0.65, dark ? 'rgba(210, 236, 228, 0.07)' : 'rgba(255, 250, 236, 0.24)');
+    rightGlass.addColorStop(1, dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(74, 53, 37, 0.08)');
     fgCtx.fillStyle = rightGlass;
     fgCtx.fillRect(WORLD.WIDTH - 22, 10, 22, floorY - 14);
 
-    fgCtx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    fgCtx.fillStyle = dark ? 'rgba(220, 242, 236, 0.16)' : 'rgba(255, 255, 255, 0.52)';
     fgCtx.fillRect(WORLD.WIDTH - 8.5, WORLD.DANGER_Y - 10, 2.5, floorY - WORLD.DANGER_Y - 4);
 
     this.fgLayer = fg;
@@ -821,7 +849,7 @@ export class Renderer {
 
     // 屏幕震动位移偏移（alpha:false 下先补底色防边缘露黑）
     if (game.shakeOffset.x !== 0 || game.shakeOffset.y !== 0) {
-      ctx.fillStyle = '#F5EBD6';
+      ctx.fillStyle = this.darkMode ? '#141c19' : '#F5EBD6';
       ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
       ctx.translate(game.shakeOffset.x, game.shakeOffset.y);
     }
@@ -893,9 +921,9 @@ export class Renderer {
     if (!this.bgLayer) this.buildStaticLayers();
     ctx.drawImage(this.bgLayer, 0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-    // 2. 阳光中缓缓漂浮的金色绒光微粒（轻量无 GC 合批绘制）
+    // 2. 阳光 / 夜灯中缓缓漂浮的金色绒光微粒（轻量无 GC 合批绘制）
     const spanY = WORLD.HEIGHT - 90;
-    ctx.fillStyle = 'rgba(255, 206, 102, 0.34)';
+    ctx.fillStyle = this.darkMode ? 'rgba(255, 212, 128, 0.25)' : 'rgba(255, 206, 102, 0.34)';
     ctx.beginPath();
     for (let i = 0; i < this.sunMotes.length; i++) {
       const m = this.sunMotes[i];
@@ -939,7 +967,9 @@ export class Renderer {
     ctx.save();
     ctx.setLineDash([7, 6]);
     ctx.lineDashOffset = -game.elapsed * 18;
-    ctx.strokeStyle = ratio > 0 ? `rgba(209, 67, 56, ${0.55 + pulse * 0.45})` : 'rgba(163, 77, 54, 0.28)';
+    ctx.strokeStyle = ratio > 0
+      ? `rgba(224, 82, 71, ${0.55 + pulse * 0.45})`
+      : (this.darkMode ? 'rgba(232, 142, 114, 0.32)' : 'rgba(163, 77, 54, 0.28)');
     ctx.lineWidth = ratio > 0 ? 2.4 : 1.5;
     ctx.beginPath();
     ctx.moveTo(WORLD.WALL_PAD, WORLD.DANGER_Y);
@@ -950,7 +980,7 @@ export class Renderer {
     if (ratio > 0.08) {
       const leftSec = Math.max(0, WORLD.DANGER_LIMIT - game.dangerTimer).toFixed(1);
       ctx.save();
-      ctx.fillStyle = '#C94038';
+      ctx.fillStyle = this.darkMode ? '#FF7B72' : '#C94038';
       ctx.font = '700 12px "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'right';
       ctx.fillText(`⚠️ 快满啦 ${leftSec}s（可用道具救场！）`, WORLD.WIDTH - 16, WORLD.DANGER_Y - 8);
@@ -978,7 +1008,9 @@ export class Renderer {
 
     ctx.save();
     ctx.setLineDash([5, 6]);
-    ctx.strokeStyle = ready ? 'rgba(36, 69, 54, 0.32)' : 'rgba(36, 69, 54, 0.12)';
+    ctx.strokeStyle = this.darkMode
+      ? (ready ? 'rgba(210, 232, 220, 0.34)' : 'rgba(210, 232, 220, 0.14)')
+      : (ready ? 'rgba(36, 69, 54, 0.32)' : 'rgba(36, 69, 54, 0.12)');
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(x, y + r * 0.6);
@@ -989,7 +1021,7 @@ export class Renderer {
     // 落点小圆点提示
     if (ready) {
       ctx.fillStyle = tier.bgDark;
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.62;
       ctx.beginPath();
       ctx.arc(x, hitY - 3, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -997,7 +1029,7 @@ export class Renderer {
     }
 
     // 顶部可爱猫爪夹子
-    ctx.strokeStyle = '#4A3525';
+    ctx.strokeStyle = this.darkMode ? '#9c836c' : '#4A3525';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1127,7 +1159,7 @@ export class Renderer {
       const pulseR = b.radius + 5 + Math.sin(game.elapsed * 7 + b.id) * 2.5;
       ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
       ctx.setLineDash([6, 5]);
-      ctx.strokeStyle = isHovered ? accent : 'rgba(36, 69, 54, 0.45)';
+      ctx.strokeStyle = isHovered ? accent : (this.darkMode ? 'rgba(215, 235, 225, 0.45)' : 'rgba(36, 69, 54, 0.45)');
       ctx.lineWidth = isHovered ? 3.2 : 1.8;
       ctx.stroke();
 

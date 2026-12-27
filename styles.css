@@ -1483,8 +1483,15 @@ kbd {
 }
 
 /* 手机顶栏：玩法名占了标题的位置，窄屏只留玩法名，分数不折行 */
-.mode-fps {
+.mode-extra-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 10px;
+}
+
+.mode-fps {
+  margin-top: 0;
 }
 
 @media (max-width: 860px) {
@@ -1507,10 +1514,257 @@ kbd {
   .m-scores {
     gap: 4px;
   }
+  .m-icon-btns {
+    gap: 4px;
+  }
+  .m-icon-btns .icon-btn {
+    padding: 4px 6px;
+    font-size: 12.5px;
+  }
 }
 
 @media (min-width: 861px) {
   .mode-fps {
     display: none;
   }
+}
+
+/* ============ 护眼黑夜模式（深夜暖灯松墨工坊主题） ============ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-paper: #131a17;
+  --bg-card: #1d2622;
+  --ink: #e6dfd2;
+  --ink-muted: #98a399;
+  --forest: #2b5d47;
+  --brick: #e68d70;
+  --amber: #e59a4c;
+  --mint: #3fb285;
+  --cream-border: #080d0b;
+  --shadow-hard: 5px 5px 0 #080d0b;
+  --shadow-sm: 3px 3px 0 #080d0b;
+}
+
+:root[data-theme="dark"] body {
+  background-color: var(--bg-paper);
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(235, 175, 92, 0.08), transparent 50%),
+    linear-gradient(to right, rgba(230, 223, 210, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(230, 223, 210, 0.032) 1px, transparent 1px);
+}
+
+:root[data-theme="dark"] .brand-links a {
+  color: #82d4b2;
+}
+
+:root[data-theme="dark"] .link-pill,
+:root[data-theme="dark"] .icon-btn,
+:root[data-theme="dark"] .close-x-btn,
+:root[data-theme="dark"] kbd {
+  background: #27332e;
+  color: var(--ink);
+  border-color: var(--cream-border);
+  box-shadow: 2px 2px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] kbd {
+  box-shadow: 0 1px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] .link-pill:hover {
+  background: #314039;
+}
+
+:root[data-theme="dark"] .icon-btn.is-high-fps {
+  background: #5b4822;
+  color: #ffe39a;
+}
+
+:root[data-theme="dark"] .icon-btn.is-theme-dark {
+  background: #274454;
+  color: #ffd97d;
+}
+
+:root[data-theme="dark"] .evo-slot {
+  background: #242f2a;
+  border-color: rgba(230, 223, 210, 0.14);
+}
+
+:root[data-theme="dark"] .evo-slot.is-unlocked {
+  background: #293630;
+  border-color: rgba(230, 223, 210, 0.34);
+}
+
+:root[data-theme="dark"] .evo-slot.is-emperor {
+  background: linear-gradient(135deg, #3c311e, #4a391e);
+  border-color: #c8963e;
+}
+
+:root[data-theme="dark"] .jar-frame {
+  background: #17201d;
+  border-color: var(--cream-border);
+  box-shadow:
+    8px 8px 0 var(--cream-border),
+    0 18px 40px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme="dark"] .floating-banner,
+:root[data-theme="dark"] .combo-pill,
+:root[data-theme="dark"] .time-pill,
+:root[data-theme="dark"] .desk-mode-btn {
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .unlock-banner {
+  background: #352d1c;
+  color: #ffe8a8;
+}
+
+:root[data-theme="dark"] .aim-banner {
+  background: #121816;
+  color: #eae3d5;
+}
+
+:root[data-theme="dark"] .time-pill {
+  background: #222d28;
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] .time-pill.is-low {
+  background: #b93830;
+  color: #fff;
+}
+
+:root[data-theme="dark"] .big-score-box,
+:root[data-theme="dark"] .res-stat {
+  background: #121916;
+  border: 1.5px solid var(--cream-border);
+}
+
+:root[data-theme="dark"] .sub-stat,
+:root[data-theme="dark"] .next-avatar-frame,
+:root[data-theme="dark"] .next-mini-box {
+  background: #25302b;
+  border-color: rgba(230, 223, 210, 0.18);
+}
+
+:root[data-theme="dark"] .energy-track {
+  background: #28342e;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .skill-card-btn,
+:root[data-theme="dark"] .m-skill-pill,
+:root[data-theme="dark"] .mobile-topbar {
+  background: #232e29;
+  border-color: var(--cream-border);
+  box-shadow: 3px 3px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] .skill-card-btn:hover:not(.is-empty) {
+  background: #2c3a34;
+}
+
+:root[data-theme="dark"] .skill-card-btn.is-active,
+:root[data-theme="dark"] .m-skill-pill.is-active {
+  background: #42331f;
+  outline-color: var(--amber);
+}
+
+:root[data-theme="dark"] .m-score-pill {
+  background: #26322d;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .m-score-pill.primary {
+  background: #121916;
+  color: #ffd670;
+}
+
+:root[data-theme="dark"] .modal-backdrop {
+  background: rgba(8, 12, 10, 0.72);
+}
+
+:root[data-theme="dark"] .modal-dialog {
+  background: var(--bg-card);
+  border-color: var(--cream-border);
+  box-shadow: 8px 8px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] .real-punpun-showcase {
+  background: linear-gradient(135deg, #27312b, #232b26);
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .real-photos img,
+:root[data-theme="dark"] .celeb-photo-wrap img,
+:root[data-theme="dark"] .postcard-preview-img {
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .cert-badge {
+  background: #4d3d1d;
+  color: #ffe082;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .cert-badge.locked {
+  background: #2a342f;
+  color: var(--ink-muted);
+}
+
+:root[data-theme="dark"] .dex-item {
+  background: #222c27;
+  border-color: rgba(230, 223, 210, 0.14);
+}
+
+:root[data-theme="dark"] .dex-item.unlocked {
+  background: #28342e;
+  border-color: rgba(230, 223, 210, 0.34);
+}
+
+:root[data-theme="dark"] .result-hero-box {
+  background: #25302b;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .record-ribbon {
+  color: #1e2a24;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .primary-btn,
+:root[data-theme="dark"] .secondary-btn {
+  border-color: var(--cream-border);
+  box-shadow: 3px 3px 0 var(--cream-border);
+}
+
+:root[data-theme="dark"] .secondary-btn {
+  background: #293630;
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .mode-card {
+  background: #24302b;
+  border-color: var(--cream-border);
+}
+
+:root[data-theme="dark"] .mode-card.is-current {
+  background: #3b3221;
+  border-color: #c8963e;
+}
+
+:root[data-theme="dark"] .achieve-item {
+  background: #232e29;
+  border-color: rgba(230, 223, 210, 0.16);
+}
+
+:root[data-theme="dark"] .achieve-item.got {
+  background: #362f20;
+  border-color: #b88b3b;
+}
+
+:root[data-theme="dark"] .achieve-bar {
+  background: rgba(230, 223, 210, 0.12);
 }

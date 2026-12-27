@@ -12,13 +12,13 @@
   <meta property="og:description" content="从一颗芝士冻干合出巨无霸胖胖本尊！支持手机触屏与电脑键鼠，点开即玩。" />
   <meta property="og:image" content="https://merge.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
-  <link rel="modulepreload" href="./js/main.js?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="modulepreload" href="./js/main.js?v=12" />
   <link rel="modulepreload" href="./js/config.js?v=11" />
   <link rel="modulepreload" href="./js/modes.js?v=11" />
   <link rel="modulepreload" href="./js/audio.js?v=11" />
   <link rel="modulepreload" href="./js/physics.js?v=11" />
-  <link rel="modulepreload" href="./js/renderer.js?v=11" />
+  <link rel="modulepreload" href="./js/renderer.js?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -47,6 +47,7 @@
           <img class="next-mini-img js-next-icon" alt="下一个" />
         </div>
         <div class="m-icon-btns">
+          <button type="button" class="icon-btn js-btn-theme" aria-label="黑夜模式" title="切换护眼黑夜模式">🌙</button>
           <button type="button" class="icon-btn js-btn-dex" aria-label="胖胖图鉴" title="胖胖图鉴与真猫彩蛋">📖</button>
           <button type="button" class="icon-btn js-btn-sound" aria-label="音效开关" title="音效开关">🔊</button>
           <button type="button" class="icon-btn js-btn-restart" aria-label="重新开始" title="重新开始">↻</button>
@@ -88,7 +89,7 @@
           <ul>
             <li><strong>鼠标 / 触屏</strong>：滑动瞄准落点，松手或点击投放</li>
             <li><strong>键盘党</strong>：<kbd>←</kbd><kbd>→</kbd> 或 <kbd>A</kbd><kbd>D</kbd> 瞄准，<kbd>空格</kbd> 掉落</li>
-            <li><strong>快捷道具</strong>：数字键 <kbd>1</kbd> 拍一爪、<kbd>2</kbd> 进化棒、<kbd>3</kbd> 撤回</li>
+            <li><strong>快捷与护眼</strong>：<kbd>1</kbd> 拍一爪、<kbd>2</kbd> 进化棒、<kbd>3</kbd> 撤回、<kbd>N</kbd> 黑夜模式</li>
           </ul>
         </div>
       </aside>
@@ -120,10 +121,11 @@
       <aside class="side-panel right-panel">
         <div class="workshop-card scoreboard-card">
           <div class="top-utility-bar">
-            <span class="mono-tag">SCOREBOARD</span>
+            <span class="mono-tag">SCORE</span>
             <div class="utility-btns">
               <button type="button" class="icon-btn js-btn-fps" title="切换 120帧极速高刷 / 60帧省电模式">⚡ 120帧</button>
-              <button type="button" class="icon-btn js-btn-dex" title="胖胖图鉴与真猫彩蛋">📖 图鉴</button>
+              <button type="button" class="icon-btn js-btn-theme" title="切换护眼黑夜模式 / 日间模式 (快捷键 N)">🌙</button>
+              <button type="button" class="icon-btn js-btn-dex" title="胖胖图鉴与真猫彩蛋">📖</button>
               <button type="button" class="icon-btn js-btn-sound" title="切换音效">🔊</button>
               <button type="button" class="icon-btn js-btn-restart" title="重新开始">↻</button>
             </div>
@@ -331,7 +333,7 @@
   <div id="postcardModal" class="modal-backdrop" hidden>
     <div class="modal-dialog postcard-dialog" role="dialog" aria-modal="true">
       <h3>📸 胖胖工坊战绩明信片</h3>
-      <p style="margin:4px 0 6px;font-size:12.5px;color:#5f675b">手机可长按下方图片保存相册，电脑已自动开始下载</p>
+      <p style="margin:4px 0 6px;font-size:12.5px;color:var(--ink-muted)">手机可长按下方图片保存相册，电脑已自动开始下载</p>
       <img id="postcardPreviewImg" class="postcard-preview-img" alt="战绩明信片预览" />
       <div class="modal-actions">
         <button id="closePostcardBtn" type="button" class="primary-btn">返回游戏</button>
@@ -348,10 +350,13 @@
       </div>
       <div id="modeList" class="mode-list"></div>
       <p class="mode-note">手上这局会替你存好，换回来接着玩。</p>
-      <button type="button" class="icon-btn mode-fps js-btn-fps" title="切换 120帧极速高刷 / 60帧省电模式">⚡ 120帧</button>
+      <div class="mode-extra-btns">
+        <button type="button" class="icon-btn js-btn-theme js-mode-theme" title="切换护眼黑夜模式 / 日间模式">🌙 护眼黑夜</button>
+        <button type="button" class="icon-btn mode-fps js-btn-fps" title="切换 120帧极速高刷 / 60帧省电模式">⚡ 120帧</button>
+      </div>
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=11"></script>
+  <script type="module" src="./js/main.js?v=12"></script>
 </body>
 </html>

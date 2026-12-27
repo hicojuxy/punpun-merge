@@ -4,7 +4,7 @@ import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v
 import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from './modes.js?v=11';
 import { sound } from './audio.js?v=11';
 import { createBall, stepPhysics } from './physics.js?v=11';
-import { Renderer, roundRectPath } from './renderer.js?v=11';
+import { Renderer, roundRectPath } from './renderer.js?v=12';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -12,6 +12,7 @@ const STORAGE_KEYS = {
   UNLOCKED: 'punpun_merge_unlocked_v1',
   SESSION: 'punpun_merge_session_v1',
   FPS_TARGET: 'punpun_merge_fps_target_v1',
+  THEME: 'punpun_merge_theme_v1',
   MODE: 'punpun_merge_mode_v1',
   STATS: 'punpun_merge_stats_v1',
 };
@@ -63,6 +64,14 @@ class PunpunMergeGame {
     this.unlockedSet = this.loadUnlockedSet();
     // 默认开启 120 帧极速高刷模式（支持切换 120 / 60）
     this.targetFps = parseInt(safeGet(STORAGE_KEYS.FPS_TARGET, '120'), 10) === 60 ? 60 : 120;
+    const savedTheme = safeGet(STORAGE_KEYS.THEME, '');
+    this.darkMode =
+      savedTheme === 'dark'
+        ? true
+        : savedTheme === 'light'
+          ? false
+          : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    this.applyTheme(this.darkMode, false);
 
     this.rollIndex = 0;
     this.currentTier = 0;
@@ -330,6 +339,13 @@ class PunpunMergeGame {
       });
     });
 
+    document.querySelectorAll('.js-btn-theme').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.toggleTheme();
+      });
+    });
+
     document.querySelectorAll('.js-btn-dex').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.playClick();
@@ -459,6 +475,40 @@ class PunpunMergeGame {
       const isMobileBtn = el.closest('.m-icon-btns');
       el.textContent = isMobileBtn ? `${this.targetFps}帧` : `${this.targetFps === 120 ? '⚡' : '🔋'} ${this.targetFps}帧`;
       el.classList.toggle('is-high-fps', this.targetFps === 120);
+    });
+  }
+
+  applyTheme(dark, notify = false) {
+    this.darkMode = Boolean(dark);
+    document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', this.darkMode ? '#131a17' : '#f4f1e8');
+    this.renderer.setDarkMode(this.darkMode);
+    this.syncThemeBtns();
+    if (notify) {
+      this.spawnFloatingText(
+        WORLD.WIDTH / 2,
+        WORLD.DANGER_Y + 34,
+        this.darkMode ? '🌙 已开启护眼黑夜模式' : '☀️ 已切换日间奶油模式',
+        '#FFE082',
+        16
+      );
+    }
+  }
+
+  toggleTheme() {
+    const next = !this.darkMode;
+    safeSet(STORAGE_KEYS.THEME, next ? 'dark' : 'light');
+    this.applyTheme(next, true);
+  }
+
+  syncThemeBtns() {
+    document.querySelectorAll('.js-btn-theme').forEach((el) => {
+      const isLong = el.classList.contains('js-mode-theme');
+      el.textContent = isLong ? (this.darkMode ? '☀️ 切回日间模式' : '🌙 护眼黑夜模式') : this.darkMode ? '☀️' : '🌙';
+      el.classList.toggle('is-theme-dark', this.darkMode);
+      el.setAttribute('aria-pressed', String(this.darkMode));
+      el.title = this.darkMode ? '切回日间奶油模式 (快捷键 N)' : '开启护眼黑夜模式 (快捷键 N)';
     });
   }
 
@@ -689,6 +739,7 @@ class PunpunMergeGame {
     this.syncMode();
     this.syncSoundBtns();
     this.syncFpsBtns();
+    this.syncThemeBtns();
     this.syncScores();
     this.syncNextPreview();
     this.syncEnergyAndSkills();
@@ -796,6 +847,9 @@ class PunpunMergeGame {
         if (!this.anyModalOpen()) this.activateSkill('upgrade');
       } else if (e.key === '3') {
         if (!this.anyModalOpen()) this.activateSkill('undo');
+      } else if (e.code === 'KeyN' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        sound.playClick();
+        this.toggleTheme();
       }
     });
 
