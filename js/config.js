@@ -21,6 +21,7 @@ export const WORLD = {
   ENERGY_BASE: 150,       // 猫薄荷初始充能门槛（每次使用任意道具后门槛严格翻倍：150 -> 300 -> 600 -> 1200...）
   MAX_SKILL_STACK: 3,     // 猫爪拍拍同时持有上限最多 3 个
   UPGRADE_TOTAL_LIMIT: 3, // 进化逗猫棒整局总计只能用 3 次，用完不再刷新
+  UPGRADE_MAX_LEVEL: 6,   // 进化逗猫棒仅适用于 1~6 级球，7 级及以上不可使用
   UNDO_TOTAL_LIMIT: 1,    // 每局能撤回一步
 };
 
@@ -239,6 +240,11 @@ export const COMBO_QUOTES = [
   '胖胖震惊!! x7',
 ];
 
+export function canUpgradeTier(tierIndex) {
+  const tier = TIERS[tierIndex];
+  return Boolean(tier && tier.level <= WORLD.UPGRADE_MAX_LEVEL && tierIndex < TIERS.length - 1);
+}
+
 export const SKILLS = {
   pop: {
     id: 'pop',
@@ -252,6 +258,6 @@ export const SKILLS = {
     name: '进化逗猫棒',
     icon: '🪄',
     key: '2',
-    desc: '点选猫球原地升一阶（整局限定 3 次，用完不再刷新）',
+    desc: '点选 1~6 级球原地升一阶，7 级及以上不可用（整局限定 3 次）',
   },
 };

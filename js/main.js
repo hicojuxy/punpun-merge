@@ -1,10 +1,10 @@
 // 胖胖果冻罐 (Punpun Merge) — 主游戏循环、双端输入控制、道具状态机与战绩明信片导出
 
-import { COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=11';
+import { canUpgradeTier, COMBO_QUOTES, SKILLS, SPAWN_WEIGHTS, TIERS, WORLD } from './config.js?v=13';
 import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from './modes.js?v=11';
 import { sound } from './audio.js?v=11';
 import { createBall, stepPhysics } from './physics.js?v=11';
-import { Renderer, roundRectPath } from './renderer.js?v=12';
+import { Renderer, roundRectPath } from './renderer.js?v=13';
 
 const STORAGE_KEYS = {
   BEST: 'punpun_merge_best_v1',
@@ -651,7 +651,7 @@ class PunpunMergeGame {
       aimToastText.textContent = '🐾 点击罐内任意小球拍飞它';
       aimToast.hidden = false;
     } else if (this.activeSkillMode === 'upgrade') {
-      aimToastText.textContent = '🪄 点击罐内猫球原地进化一阶';
+      aimToastText.textContent = '🪄 点击 1~6 级的球进化一阶（7级及以上不可用）';
       aimToast.hidden = false;
     } else {
       aimToast.hidden = true;
@@ -975,6 +975,11 @@ class PunpunMergeGame {
       this.undoLastDrop();
       return;
     }
+    if (skillId === 'upgrade' && this.activeSkillMode !== 'upgrade' && !this.balls.some((b) => canUpgradeTier(b.tierIndex))) {
+      this.spawnFloatingText(WORLD.WIDTH / 2, WORLD.DANGER_Y + 34, '🪄 场上没有 1~6 级的球（7级及以上不可进化）', '#FFE082', 14.5);
+      sound.playClick();
+      return;
+    }
     sound.playClick();
     this.setSkillMode(this.activeSkillMode === skillId ? null : skillId);
   }
@@ -982,10 +987,10 @@ class PunpunMergeGame {
   applyTargetedSkillAt(wx, wy) {
     const target = this.findBallAt(wx, wy);
     if (!target) return;
-    // 用过别的道具以后，再撤回会把道具也变回来，所以快照作废
-    if (this.activeSkillMode === 'pop' || target.tierIndex < TIERS.length - 1) this.undoState = null;
 
     if (this.activeSkillMode === 'pop') {
+      // 用过别的道具以后，再撤回会把道具也变回来，所以快照作废
+      this.undoState = null;
       this.skills.pop = Math.max(0, (this.skills.pop || 0) - 1);
       this.skillsUsedCount++;
       sound.playSkill('pop');
@@ -1003,10 +1008,19 @@ class PunpunMergeGame {
       this.setSkillMode(null);
       this.saveSession();
     } else if (this.activeSkillMode === 'upgrade') {
-      if (target.tierIndex >= TIERS.length - 1) {
-        this.spawnFloatingText(target.x, target.y - 20, '已经是满级胖胖啦！', '#FFE082', 15);
+      if (!canUpgradeTier(target.tierIndex)) {
+        sound.playClick();
+        const lv = TIERS[target.tierIndex]?.level ?? 7;
+        this.spawnFloatingText(
+          Math.max(105, Math.min(WORLD.WIDTH - 105, target.x)),
+          target.y - 20,
+          `Lv.${lv} 不可进化（7级及以上禁用）`,
+          '#FFE082',
+          14.5
+        );
         return;
       }
+      this.undoState = null;
       this.skills.upgrade = Math.max(0, (this.skills.upgrade || 0) - 1);
       this.upgradeUsedCount = Math.min(WORLD.UPGRADE_TOTAL_LIMIT, (this.upgradeUsedCount || 0) + 1);
       this.skillsUsedCount++;

@@ -1,6 +1,6 @@
 // 胖胖果冻罐 — 高分屏矢量猫咪离屏缓存、次表面透光果冻材质 & 立体水晶玻璃工坊渲染器
 
-import { TIERS, WORLD } from './config.js?v=11';
+import { canUpgradeTier, TIERS, WORLD } from './config.js?v=13';
 
 // 兼容 iOS < 15.4 与各类移动端内置 WebView 的安全圆角矩形路径
 export function roundRectPath(g, x, y, w, h, rad = 8) {
@@ -1149,10 +1149,23 @@ export class Renderer {
     const accent = mode === 'pop' ? '#E05A47' : '#2E8B67';
 
     for (const b of game.balls) {
-      const eligible = mode === 'pop' || b.tierIndex < TIERS.length - 1;
-      if (!eligible) continue;
-
+      const eligible = mode === 'pop' || canUpgradeTier(b.tierIndex);
       const isHovered = game.hoveredBallId === b.id;
+      if (!eligible) {
+        if (isHovered && mode === 'upgrade') {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.beginPath();
+          ctx.arc(0, 0, b.radius + 4, 0, Math.PI * 2);
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = this.darkMode ? 'rgba(180, 180, 175, 0.42)' : 'rgba(110, 105, 98, 0.42)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        }
+        continue;
+      }
+
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.beginPath();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACHIEVEMENTS, MODES, claim, cleanStats, clockText, dayKey, freshStats, seededAt } from '../js/modes.js';
-import { TIERS, WORLD } from '../js/config.js';
+import { canUpgradeTier, TIERS, WORLD } from '../js/config.js';
 
 test('每日挑战：同一天顺序固定，换一天就变，数值均匀', () => {
   const a = Array.from({ length: 200 }, (_, i) => seededAt('2026-12-26', i));
@@ -47,4 +47,18 @@ test('11 阶球体尺寸与容器比例：双 10 级可并排落底，11 级本�
   assert.ok(lv11.radius * 2 + lv9.radius * 2 < innerW, 'Lv.11 与 Lv.9 应能并排落底不卡缝');
   // Lv.11 躺底后上方仍留有超过 54% 的充裕安全高度，不会刚合出就顶到危险水位
   assert.ok(safeH - lv11.radius * 2 >= safeH * 0.54, 'Lv.11 躺底后上方安全水位应充裕');
+});
+
+test('进化逗猫棒平衡上限：仅 1~6 级可用，7 级（三花麻薯猫）及以上球全部禁用', () => {
+  assert.equal(WORLD.UPGRADE_MAX_LEVEL, 6);
+  for (let i = 0; i < TIERS.length; i++) {
+    const lv = TIERS[i].level;
+    if (lv < 7) {
+      assert.equal(canUpgradeTier(i), true, `Lv.${lv} 应允许使用进化棒`);
+    } else {
+      assert.equal(canUpgradeTier(i), false, `Lv.${lv}（7级及以上）不应允许使用进化棒`);
+    }
+  }
+  assert.equal(canUpgradeTier(-1), false);
+  assert.equal(canUpgradeTier(99), false);
 });
